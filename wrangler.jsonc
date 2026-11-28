@@ -27,8 +27,7 @@
     {
       "binding": "DB",
       "database_name": "share",
-      // Replace with the id printed by `wrangler d1 create share`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "eacb351b-a4b1-4692-be4b-754c55b3509e",
       "migrations_dir": "migrations"
     }
   ],
