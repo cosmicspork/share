@@ -19,7 +19,7 @@
     "ADMIN_HOST": "go-admin.joshbowen.net",
     // Fill both in from the Access application (see README). While either is
     // empty the admin host rejects every request.
-    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_TEAM_DOMAIN": "0x69xyz.cloudflareaccess.com",
     "ACCESS_AUD": "519a1dddf5fb77701cd1672d136300d10f41e4e5f7ebbf22a23aded3edec8d59"
   },
 
