@@ -1,0 +1,22 @@
+# share as a Tracon plugin (contract 1). The node serves the admin page from
+# ui/ and forwards its api/ requests to `share serve --socket <path> --data
+# <dir>`, signed as the operator's. That process passes each one on to the
+# admin host with the Access service token the node lent to that request, so
+# it holds no credential of its own. It offers no tools: the page is the
+# plugin. cli/package.test.ts holds this file to what `share serve` answers.
+name = "share"
+version = "0.0.0"
+contract = 1
+exec = ["bin/share", "serve"]
+egress = ["go-admin.joshbowen.net:443"]
+
+# An Access service token for the admin host, with the fields
+# CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET. Lent to the page's requests.
+[[credential]]
+name = "share"
+pattern = "share"
+
+[ui]
+entry = "ui/index.html"
+title = "share"
+icon = "ui/plugin-icon.svg"

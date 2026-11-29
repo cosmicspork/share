@@ -1,4 +1,5 @@
-// The admin host: the write API under /api/ and the admin page at /.
+// The admin host: the write API under /api/ and the admin page (the built
+// files of spa/) everywhere else.
 //
 // It shares a registrable domain with the content host, so a browser counts
 // the two as same-site and script in a published bundle can send requests
@@ -7,11 +8,14 @@
 import type { Env } from "../env";
 import { handleApi } from "./api";
 import { verifyAccessJwt } from "./auth";
-import { error, withAdminHeaders } from "./http";
-import { adminPage } from "./ui";
+import { error, PAGE_CSP, withAdminHeaders } from "./http";
+
+/** Where the page's build puts files named by their content hash. */
+const HASHED = "/assets/";
 
 export async function handleAdmin(req: Request, env: Env): Promise<Response> {
-  return withAdminHeaders(await route(req, env));
+  const res = await route(req, env);
+  return withAdminHeaders(res, res.ok && new URL(req.url).pathname.startsWith(HASHED));
 }
 
 async function route(req: Request, env: Env): Promise<Response> {
@@ -39,10 +43,24 @@ async function route(req: Request, env: Env): Promise<Response> {
   }
 
   const { pathname } = new URL(req.url);
-  if (pathname === "/") {
-    if (!safe) return error(405, "method_not_allowed", "method not allowed");
-    return adminPage(env);
-  }
   if (pathname.startsWith("/api/")) return handleApi(req, env, pathname);
-  return error(404, "not_found", "not found");
+  if (!safe) {
+    return pathname === "/"
+      ? error(405, "method_not_allowed", "method not allowed")
+      : error(404, "not_found", "not found");
+  }
+  return page(req, env);
+}
+
+/**
+ * A file of the admin page, reached only past every check above. There is no
+ * fallback to the page for a path that names no file: the page lives at / and
+ * anything else is a 404, as it was before the page had files.
+ */
+async function page(req: Request, env: Env): Promise<Response> {
+  const res = await env.ASSETS.fetch(req);
+  if (res.status === 404) return error(404, "not_found", "not found");
+  const out = new Response(res.body, res);
+  out.headers.set("Content-Security-Policy", PAGE_CSP);
+  return out;
 }

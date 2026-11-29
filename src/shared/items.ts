@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 
+import type { Item } from "./api-types";
 import { type Kind, KINDS } from "./kinds";
 
 export { type Kind, KINDS };
@@ -33,7 +34,7 @@ export function isExpired(item: Pick<ItemRow, "expires_at">, now = nowSeconds())
 const iso = (seconds: number): string => new Date(seconds * 1000).toISOString();
 
 /** The JSON shape the admin API returns for an item. */
-export function itemToJson(item: ItemRow, env: Env) {
+export function itemToJson(item: ItemRow, env: Env): Item {
   return {
     slug: item.slug,
     kind: item.kind,
@@ -51,5 +52,3 @@ export function itemToJson(item: ItemRow, env: Env) {
     expired: isExpired(item),
   };
 }
-
-export type ItemJson = ReturnType<typeof itemToJson>;

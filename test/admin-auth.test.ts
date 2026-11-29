@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
-import { accessToken, admin, ADMIN, errorCode, installAccess, ok, otherKey, send } from "./helpers";
+import { accessToken, admin, ADMIN, CONTENT, errorCode, installAccess, ok, otherKey, send } from "./helpers";
 
 const post = (headers: Record<string, string>) =>
   send(`${ADMIN}/api/links`, {
@@ -173,7 +173,7 @@ describe("cross-site request defences", () => {
 });
 
 describe("admin page", () => {
-  it("serves the UI with a locked-down CSP and no cookie", async () => {
+  it("serves the built page with a locked-down CSP and no cookie", async () => {
     const res = await admin("GET", "/");
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
@@ -181,15 +181,63 @@ describe("admin page", () => {
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("form-action 'none'");
     expect(csp).toContain("frame-ancestors 'none'");
+    // Script only from the page's own files: no inline script, no eval, no other origin.
+    expect(/(?:^|; )script-src ([^;]+)/.exec(csp)![1]).toBe("'self'");
+    expect(/(?:^|; )connect-src ([^;]+)/.exec(csp)![1]).toBe("'self'");
     expect(res.headers.get("Set-Cookie")).toBeNull();
     expect(res.headers.get("Cache-Control")).toBe("no-store");
 
     const html = await res.text();
-    const nonce = /script-src 'nonce-([^']+)'/.exec(csp)![1];
-    expect(html).toContain(`<script nonce="${nonce}">`);
+    expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
     // No plain form posts: forms have no action/method and submit through fetch.
     expect(html).not.toMatch(/<form[^>]*(action|method)=/);
-    expect(html).toContain('"X-Share-Client"');
+  });
+
+  it("serves the page's files only on the admin host and only past the Access check", async () => {
+    const html = await (await admin("GET", "/")).text();
+    const script = /<script[^>]*\bsrc="\.?(\/assets\/[^"]+\.js)"/.exec(html)![1]!;
+    const files = [script, "/manifest.webmanifest", "/sw.js", "/share.svg", "/icon-192.png"];
+
+    for (const path of files) {
+      const res = await admin("GET", path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("Set-Cookie"), path).toBeNull();
+      expect(res.headers.get("X-Content-Type-Options"), path).toBe("nosniff");
+      await res.arrayBuffer();
+
+      // Without a token there is nothing, and the content host has never heard of it.
+      expect((await send(ADMIN + path)).status, path).toBe(401);
+      const onContent = await send(CONTENT + path);
+      expect(onContent.status, path).toBe(404);
+      expect(await onContent.text(), path).toBe("Not found\n");
+    }
+    expect((await send(`${CONTENT}/index.html`)).status).toBe(404);
+
+    // Only a file named by its content hash may be kept, and only by the browser that asked.
+    expect((await admin("GET", script)).headers.get("Cache-Control")).toBe("private, max-age=31536000, immutable");
+    expect((await admin("GET", "/sw.js")).headers.get("Cache-Control")).toBe("no-store");
+    expect((await admin("GET", "/manifest.webmanifest")).headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("has no fallback to the page: a path that names no file is a 404", async () => {
+    for (const path of ["/new", "/assets/nope.js", "/items/gh"]) {
+      const res = await admin("GET", path);
+      expect(res.status, path).toBe(404);
+      expect((await res.json() as { error: { code: string } }).error.code, path).toBe("not_found");
+    }
+    expect((await admin("POST", "/", {})).status).toBe(405);
+    expect((await admin("POST", "/sw.js", {})).status).toBe(404);
+  });
+
+  it("offers the page as a share target that only ever reads its own address", async () => {
+    const manifest = (await (await admin("GET", "/manifest.webmanifest")).json()) as {
+      share_target: { action: string; method: string };
+    };
+    expect(manifest.share_target).toMatchObject({ action: "./", method: "GET" });
+    // What another app shares arrives as a query on the page, which is just the page.
+    const res = await admin("GET", "/?title=T&text=see+https%3A%2F%2Fexample.com&url=");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
   });
 
   it("never sets a cookie on API responses", async () => {

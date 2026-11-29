@@ -17,6 +17,8 @@ export default defineConfig(async () => {
       }),
     ],
     test: {
+      // The page's own tests (spa/) run under bun, not in the Workers runtime.
+      include: ["test/**/*.test.ts"],
       setupFiles: ["./test/setup.ts"],
       testTimeout: 30_000,
     },

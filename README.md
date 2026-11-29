@@ -13,11 +13,63 @@ Two hostnames, one Worker:
 
 - `go.joshbowen.net` is public and read-only (GET and HEAD). It sets no
   cookies and has no index.
-- `go-admin.joshbowen.net` has the JSON API under `/api/` and a small admin
-  page at `/`. It sits behind Cloudflare Access.
+- `go-admin.joshbowen.net` has the JSON API under `/api/` and the admin page
+  at `/`. It sits behind Cloudflare Access.
 
 Any other hostname gets a 404, and `workers_dev` / `preview_urls` are off so
 there is no URL that reaches the API around Access.
+
+## Admin page
+
+`https://go-admin.joshbowen.net/` lists what is published and publishes more.
+It is a Svelte app (`spa/`) built on [`@tracon/ui`], and the Worker serves its
+built files.
+
+- **Library.** Filter by kind or text, copy or open a URL, and open a row to
+  change its title, expiry or sandbox, replace a bundle's files, or delete it.
+- **New.** A link, a paste, or a bundle: drop or choose a folder (or one
+  `.html` file) and the page lists what it would publish and runs the commit's
+  own checks first (a root `index.html`, 256 files, 20 MiB in total, 16 MiB a
+  file, publishable names). Nothing is uploaded until they pass. A slug that
+  is taken has to be replaced on purpose.
+- **Expiry** is Never, a preset, or Custom: a duration (`36h`, `2w`) or a date
+  and time (`2026-12-11 09:00`, local), shown back as the moment it comes to.
+- **On a phone** the page installs to the home screen, and a + in the corner
+  opens the three kinds. Installed on Android it is also a share target:
+  sharing a link from another app opens New link with it filled in. iOS has no
+  share targets for web apps.
+
+[`@tracon/ui`]: https://github.com/cosmicspork/tracon/tree/main/packages/ui
+
+## Tracon plugin
+
+The same page runs inside a [Tracon](https://github.com/cosmicspork/tracon)
+node, under Plugins. The node serves the page itself and hands its `api/`
+requests to `share serve` (the CLI binary, started by the node), which passes
+each one to the admin host with an Access service token the node lends to that
+one request. The token lives in the node's credential store, not in the
+plugin's environment or on disk.
+
+```toml
+# share.toml, mode 600, then: tracon credential import share.toml
+[credentials.share]
+channels = ["personal"]
+[credentials.share.env]
+CF_ACCESS_CLIENT_ID = "xxxxxxxx.access"
+CF_ACCESS_CLIENT_SECRET = "xxxxxxxx"
+# SHARE_ADMIN_URL = "http://127.0.0.1:8787"   # another admin host, e.g. `just dev`
+```
+
+```sh
+tracon plugin add cosmicspork/share --channel personal   # then allow its install card
+```
+
+Framed by the node the page cannot be installed or open a new tab, so there it
+has no Open button. Where the node's frame does not let a page write the
+clipboard, the page shows the URL to copy by hand instead. Uploading a file over
+1 MiB needs Tracon 0.65 or later, whose page request limit is 16 MiB. `just plugin-pack` builds the archive for this machine;
+`tracon plugin add ./dist/share-<version>-<target>.tar.gz` installs that build
+on a scratch node.
 
 ## CLI
 
@@ -124,7 +176,16 @@ request came from the admin page. Each admin request has to pass all of:
    CORS header is ever sent.
 
 The Worker sets no cookies. The admin page talks to the API with same-origin
-`fetch` only, and its CSP forbids form posts.
+`fetch` only, and its CSP allows script from its own files alone and forbids
+form posts and framing.
+
+The page's files are bound to the Worker as static assets with
+`run_worker_first`, and only the admin path, past the Access check, ever reads
+them. Left to itself the platform would serve them on both hosts, ahead of the
+Worker. There is no fallback to the page: a path that names no file is a 404.
+The web manifest is requested with credentials, because Access answers a
+request without its cookie with a login page, and the service worker caches
+the page's own files only, never anything under `/api/`.
 
 ## Setup
 
@@ -162,17 +223,21 @@ wrangler also needs Node.
 
 ```sh
 just            # list recipes
-just dev        # local Worker on http://localhost:8787
-just test       # vitest, in the Workers runtime
-just check      # typecheck the Worker and the CLI
+just dev        # build the page, then a local Worker on http://localhost:8787
+just dev-spa    # the page alone on Vite, rebuilt as you edit, using `just dev` for its API
+just build-spa  # spa/dist, which the Worker serves and the plugin ships
+just test       # the Worker (vitest, in the Workers runtime), the CLI and the page
+just check      # typecheck the Worker, the CLI and the page
 just build-cli  # dist/share
+just plugin-pack  # dist/share-<version>-<target>.tar.gz, the Tracon plugin archive
 just migrate    # apply D1 migrations to production (--local for the dev database)
 just deploy     # break-glass: check, test, migrate, deploy
 ```
 
 `just dev` runs the real Worker behind `scripts/dev-entry.ts`, a wrapper that
-stands in for Cloudflare Access on one port: `/` and `/api/*` go to the admin
-host with a freshly signed token, every other path goes to the content host.
+stands in for Cloudflare Access on one port: `/`, `/api/*` and the page's files
+go to the admin host with a freshly signed token, every other path goes to the
+content host.
 The Worker's own token verification still runs. Point the CLI at it with
 `SHARE_ADMIN_URL=http://localhost:8787`. Printed URLs name the production
 host; open them on `localhost:8787` instead. The wrapper is not referenced by
@@ -183,10 +248,13 @@ Layout:
 ```
 src/index.ts        host dispatch and the cron handler
 src/content.ts      the content host (imports nothing from src/admin)
-src/admin/          Access verification, request checks, API, admin page
+src/admin/          Access verification, request checks, API, serving the page
+spa/                the admin page (Svelte), with its own package.json
 src/shared/         slugs, paths, limits, storage and cleanup used by both
 migrations/         D1 schema
-cli/                the share CLI; client.ts is the reusable HTTP client
+cli/                the share CLI; client.ts is the reusable HTTP client,
+                    serve.ts and contract.ts the Tracon plugin's process
+tracon-plugin.toml  the plugin's manifest
 test/               vitest suite
 ```
 
@@ -197,7 +265,15 @@ until it runs, an expired slug answers 410.
 
 ## Deployment
 
-Pushing to `main` runs `.github/workflows/deploy.yml`: typecheck, test, build
-the CLI, apply D1 migrations, deploy. Pull requests run everything up to the
-migrations. Actions are pinned by commit SHA and Dependabot proposes updates
-monthly.
+Pushing to `main` runs `.github/workflows/deploy.yml`: build the page,
+typecheck, test, apply D1 migrations, deploy. Every push deploys the Worker,
+whatever its commit type. Pull requests run `ci.yml` instead (`title`, `spa`,
+`worker`) and never deploy. Actions are pinned by commit SHA and Dependabot
+proposes updates monthly.
+
+The CLI and the plugin are versioned separately by `release.yml`:
+[release-please](https://github.com/googleapis/release-please) keeps a release
+PR open from the conventional-commit history, and merging it tags the release
+and attaches the plugin archive for each target with `checksums.txt`. PRs are
+squash-merged with the PR title as the commit subject, so the title has to be
+a conventional-commit subject; the `title` job checks it.

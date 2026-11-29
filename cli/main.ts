@@ -6,6 +6,7 @@ import { KINDS } from "../src/shared/kinds";
 import { type CommonOptions, type Item, type Kind, ShareClient, ShareError } from "./client";
 import { configPath, loadConfig } from "./config";
 import { collectBundle } from "./files";
+import { serve } from "./serve";
 
 const USAGE = `usage:
   share <dir | file.html>            publish a bundle
@@ -14,6 +15,7 @@ const USAGE = `usage:
   share ls [--kind bundle|paste|link]
   share rm <slug>
   share open <slug>
+  share serve                        run as a Tracon plugin (a node starts this)
 
 options:
   --slug <slug>      use this slug instead of a random one
@@ -43,6 +45,9 @@ function pasteType(type: string | undefined, file: string | undefined): string {
 }
 
 async function main(argv: string[]): Promise<void> {
+  // A node appends its own flags, which are not the publishing commands'.
+  if (argv[0] === "serve") return serve(argv.slice(1));
+
   let parsed;
   try {
     parsed = parseArgs({

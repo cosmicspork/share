@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "test": "vitest run",
+    "build:spa": "bun install --frozen-lockfile --cwd spa && bun run --cwd spa build",
+    "test": "vitest run && bun test cli",
     "typecheck": "tsc --noEmit && tsc --noEmit -p cli",
     "build:cli": "bun build --compile cli/main.ts --outfile dist/share"
   },
