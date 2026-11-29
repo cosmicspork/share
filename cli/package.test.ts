@@ -50,6 +50,13 @@ test("the page runs under any path: no inline script, and every file it names is
   for (const url of urls) expect(/^(\/|https?:)/.test(url), url).toBe(false);
 });
 
+test("the fonts' licence texts ship with the fonts", () => {
+  const fonts = readdirSync(join(UI, "assets")).filter((f) => f.endsWith(".woff2"));
+  expect(fonts.length).toBeGreaterThan(0);
+  expect(readdirSync(join(UI, "licenses")).sort()).toEqual(["AtkinsonHyperlegibleNext-OFL.txt", "Monaspace-OFL.txt"]);
+  expect(readFileSync(join(UI, "licenses", "Monaspace-OFL.txt"), "utf8")).toContain("SIL Open Font License");
+});
+
 test("the page's client asks for its API beside the page, wherever that is", async () => {
   const asked: string[] = [];
   const client = new ShareClient({
