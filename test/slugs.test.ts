@@ -37,7 +37,7 @@ describe("slugs", () => {
 
   it("refuses reserved slugs for every kind", async () => {
     expect([...RESERVED_SLUGS].sort()).toEqual(
-      [".well-known", "admin", "api", "favicon.ico", "raw", "robots.txt", "static"],
+      [".well-known", "admin", "api", "assets", "favicon.ico", "raw", "robots.txt", "static"],
     );
     for (const slug of RESERVED_SLUGS) {
       expect((await link({ slug, replace: true })).status, slug).toBe(400);
@@ -47,7 +47,7 @@ describe("slugs", () => {
     }
     expect(await errorCode(link({ slug: "api" }))).toBe("reserved_slug");
     // Reserved names resolve to nothing on the content host.
-    for (const path of ["/api", "/admin", "/raw", "/static", "/favicon.ico", "/.well-known/security.txt"]) {
+    for (const path of ["/api", "/admin", "/assets", "/raw", "/static", "/favicon.ico", "/.well-known/security.txt"]) {
       expect((await send(CONTENT + path)).status, path).toBe(404);
     }
     expect((await ok(admin("GET", "/api/items"))).items).toEqual([]);

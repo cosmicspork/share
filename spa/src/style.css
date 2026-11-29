@@ -1,0 +1,143 @@
+/* share's own layout on Tracon's look. The fonts, the tokens, the reset and
+   the shared primitives (.btn, .lnk, .banner, .empty, .note, .segmented, .tag,
+   .chip, .toggle) come from @tracon/ui, imported first in main.ts; this file
+   only places share's screens. Colour rules: amber (--wait) is something
+   waiting on you (a slug that would be overwritten), red (--crit) refusal and
+   failure, and surfaces step up by --s1..--s3, never by an outline. */
+
+/* The page owns the frame it is in: its own padding, no margin. */
+main {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 20px 24px 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.new { display: flex; flex-direction: column; gap: 12px; }
+.spacer { flex: 1; }
+.tr-aside { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+.mono-text { font-family: var(--mono); font-size: 12.5px; }
+.dim { color: var(--dim); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+input, select, textarea {
+  border: 0;
+  background: var(--s2);
+  color: var(--ink);
+  border-radius: 4px;
+  padding: 6px 8px;
+  min-width: 0;
+}
+input[type='checkbox'] { accent-color: var(--acc); }
+input::placeholder, textarea::placeholder { color: var(--dim); opacity: 1; }
+textarea { font: 13px/1.5 var(--mono); resize: vertical; width: 100%; }
+.mono-input { font: 13px var(--mono); }
+
+/* A notice across the top, with the URL it is about. */
+.banner .copied { margin: 0 8px; width: min(100%, 22rem); font: 12.5px var(--mono); background: var(--s2); }
+.banner .lnk { font-size: 12.5px; }
+.banner .check { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--ink); font: 13.5px var(--sans); }
+
+/* The library. */
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.filters input { flex: 1 1 220px; padding: 7px 10px; }
+.list { display: flex; flex-direction: column; gap: 4px; }
+.entry { display: flex; flex-direction: column; gap: 4px; }
+.entry.open { margin-bottom: 8px; }
+.entry.open .tr-row { background: var(--s2); }
+.item {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 11rem) minmax(0, 1fr) auto 7.5rem;
+  align-items: center;
+  gap: 2px 12px;
+}
+.item .kind { text-align: center; }
+.item .slug { font: 13.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .about { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .detail, .item .expires { font: 12.5px var(--mono); color: var(--dim); white-space: nowrap; }
+.item .expires { text-align: right; }
+.item .expires.set { color: var(--ink); }
+.item .expires.crit { color: var(--crit); }
+
+/* The quiet link beside a row, as SideButton draws its own. */
+.side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  background: var(--s1);
+  border-radius: 4px;
+  color: var(--dim);
+  font: 12.5px var(--sans);
+  padding: 0 12px;
+  text-decoration: none;
+}
+.side:hover { color: var(--ink); background: var(--s2); }
+
+/* A block of fields. */
+.panel {
+  background: var(--s1);
+  border-radius: 4px;
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  list-style: none;
+}
+.fields { display: flex; flex-wrap: wrap; gap: 14px 20px; }
+.grow { flex: 1 1 260px; }
+.grow2 { flex: 2 1 380px; min-width: 0; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field .label { font-size: 12.5px; color: var(--dim); display: flex; gap: 10px; align-items: baseline; }
+.field > input { font-size: 14px; }
+.hint { font-size: 12px; color: var(--dim); }
+.expiry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.expiry .segmented button { padding: 4px 12px; }
+.expiry input { flex: 1 1 12rem; }
+.slug-input { display: flex; align-items: center; background: var(--s2); border-radius: 4px; min-width: 0; }
+.slug-input .prefix { padding-left: 8px; font: 13px var(--mono); color: var(--dim); white-space: nowrap; }
+.slug-input input { flex: 1; background: transparent; padding-left: 0; }
+
+.foot, .confirm, .submit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.foot { border-top: 1px solid var(--rule); padding-top: 12px; }
+.confirm { background: linear-gradient(90deg, var(--wash-crit), var(--s1) 50%); border-left: 3px solid var(--crit); border-radius: 4px; padding: 8px 12px; }
+.submit .hint { flex: 1 1 280px; font-size: 12.5px; }
+.submit .btn { padding: 9px 16px; }
+
+/* Picking a bundle. */
+.drop { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 20px; }
+.drop.over { background: linear-gradient(90deg, var(--wash-run), var(--s2) 60%); }
+.drop-text { flex: 1 1 280px; display: grid; gap: 2px; }
+.drop-text b { font-weight: 500; }
+.drop-text small { font-size: 12.5px; color: var(--dim); }
+.files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.files li { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--s1); border-radius: 4px; min-width: 0; }
+.files .path { flex: 1; min-width: 0; font: 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files .size { flex: none; font: 12.5px var(--mono); color: var(--ink2); }
+.files .note { font-size: 12.5px; }
+.files .bad { background: linear-gradient(90deg, var(--wash-crit), var(--s1) 50%); }
+.files .skipped { color: var(--dim); }
+.files .skipped .path { text-decoration: line-through; }
+.files .skipped .size { color: var(--dim); }
+.more { align-self: flex-start; }
+.checks { flex-direction: row; flex-wrap: wrap; gap: 8px 24px; padding: 12px 14px; }
+
+.wide-only { display: flex; }
+@media (max-width: 700px) {
+  main { padding: 16px 16px 112px; }
+  .wide-only { display: none; }
+  .filters .segmented { display: flex; flex: 1 1 100%; }
+  .filters .segmented button { flex: 1; padding-inline: 4px; }
+  /* One column: the slug and its kind, then what it is, then the numbers. */
+  .item { grid-template-columns: auto minmax(0, 1fr); gap: 1px 8px; }
+  .item .kind { grid-column: 1; grid-row: 1; }
+  .item .slug { grid-column: 2; grid-row: 1; }
+  .item .about, .item .detail, .item .expires { grid-column: 1 / -1; text-align: left; }
+  .item .about:empty, .item .detail:empty { display: none; }
+  .expiry .segmented { display: flex; flex: 1 1 100%; }
+  .expiry .segmented button { flex: 1; padding-inline: 4px; }
+  .foot .btn, .submit .btn { flex: 1 1 100%; }
+}

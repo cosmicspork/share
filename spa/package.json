@@ -1,0 +1,25 @@
+{
+  "name": "share-spa",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "bun test",
+    "icons": "bun scripts/generate-icons.ts"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "@sveltejs/vite-plugin-svelte": "7.3.0",
+    "@types/bun": "^1.4.2",
+    "svelte": "5.56.10",
+    "svelte-check": "^4.2.2",
+    "typescript": "~6.0.2",
+    "vite": "8.2.2"
+  },
+  "dependencies": {
+    "@tracon/ui": "https://github.com/cosmicspork/tracon/releases/download/v0.65.0/tracon-ui-0.65.0.tgz"
+  }
+}

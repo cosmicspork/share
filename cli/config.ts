@@ -9,7 +9,7 @@ export interface Config {
   clientSecret?: string;
 }
 
-const DEFAULT_ADMIN_URL = "https://go-admin.joshbowen.net";
+export const DEFAULT_ADMIN_URL = "https://go-admin.joshbowen.net";
 
 export function configPath(): string {
   const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");

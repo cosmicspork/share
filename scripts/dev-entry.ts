@@ -1,11 +1,12 @@
 // Entry point for `just dev` only. It wraps the real Worker with a stand-in
 // for Cloudflare Access, so the admin API and page work on localhost:
 //
-//   /  and  /api/*   -> the admin host, as if Access had let you in
-//   everything else  -> the content host
+//   /, /api/*, /assets/* and /<file.ext>  -> the admin host, as if Access
+//                                            had let you in
+//   everything else                        -> the content host
 //
-// (The two never overlap: the content host has no index and "api" is a
-// reserved slug.) The stand-in signs a short-lived JWT per request and
+// (The two never overlap: the content host has no index, "api" and "assets"
+// are reserved slugs, and no slug contains a dot.) The stand-in signs a short-lived JWT per request and
 // answers the Worker's request for the team's signing keys, so the real
 // verification code runs unchanged. wrangler.jsonc does not reference this
 // file; the deployed Worker has no dev mode and no way around Access.
@@ -49,7 +50,11 @@ export default {
       return new Response("dev entry: start it with `just dev`\n", { status: 500 });
     }
     const url = new URL(req.url);
-    const isAdmin = url.pathname === "/" || url.pathname.startsWith("/api/");
+    const isAdmin =
+      url.pathname === "/" ||
+      url.pathname.startsWith("/api/") ||
+      url.pathname.startsWith("/assets/") ||
+      (/^\/[^/]+\.[^/]+$/.test(url.pathname) && url.pathname !== "/robots.txt");
     url.protocol = "https:";
     url.hostname = isAdmin ? env.ADMIN_HOST : env.CONTENT_HOST;
     url.port = "";

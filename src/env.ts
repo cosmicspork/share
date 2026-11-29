@@ -3,6 +3,8 @@ declare global {
     interface Env {
       DB: D1Database;
       BUCKET: R2Bucket;
+      /** The built admin page. Only src/admin may read it. */
+      ASSETS: Fetcher;
       /** Public content host, e.g. go.joshbowen.net */
       CONTENT_HOST: string;
       /** Access-protected admin host, e.g. go-admin.joshbowen.net */

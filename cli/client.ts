@@ -1,29 +1,14 @@
 // HTTP client for the share admin API. It has no dependency on the CLI, the
-// filesystem or the process environment, so other tools can import it as is:
+// filesystem or the process environment, so other tools, and the admin page in
+// a browser, can import it as is:
 //
 //   const share = new ShareClient({ adminUrl, clientId, clientSecret });
 //   const item = await share.createLink({ url: "https://example.com" });
 //   console.log(item.url);
 
-export type Kind = "bundle" | "paste" | "link";
+import type { Draft, Item, Kind } from "../src/shared/api-types";
 
-export interface Item {
-  slug: string;
-  kind: Kind;
-  /** Public URL on the content host. */
-  url: string;
-  title: string | null;
-  target: string | null;
-  version: string | null;
-  content_type: string | null;
-  sandbox: boolean | null;
-  size: number;
-  file_count: number;
-  created_at: string;
-  updated_at: string;
-  expires_at: string | null;
-  expired: boolean;
-}
+export type { Draft, Item, Kind };
 
 export interface CommonOptions {
   slug?: string;
@@ -41,19 +26,22 @@ export interface BundleFile {
   body: Blob | ArrayBuffer | Uint8Array | string;
 }
 
-export interface Draft {
-  slug: string;
-  version: string;
-}
-
 export interface ClientOptions {
-  /** e.g. https://go-admin.joshbowen.net */
+  /**
+   * e.g. https://go-admin.joshbowen.net. A page served by the admin host (or
+   * framed under another path) passes "." so every request is relative to it.
+   */
   adminUrl: string;
+  /** What the X-Share-Client header says; "cli" unless told otherwise. */
+  client?: string;
   /** Access service token. */
   clientId?: string;
   clientSecret?: string;
-  fetch?: typeof fetch;
+  fetch?: Fetch;
 }
+
+/** As much of `fetch` as the client uses. */
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export class ShareError extends Error {
   constructor(
@@ -69,12 +57,13 @@ export class ShareError extends Error {
 export class ShareClient {
   private readonly base: string;
   private readonly auth: Record<string, string>;
-  private readonly fetch: typeof fetch;
+  private readonly fetch: Fetch;
 
   constructor(opts: ClientOptions) {
     this.base = opts.adminUrl.replace(/\/+$/, "");
-    this.fetch = opts.fetch ?? fetch;
-    this.auth = { "X-Share-Client": "cli" };
+    // Called as a plain function: a browser's fetch refuses any other `this`.
+    this.fetch = opts.fetch ?? ((input, init) => fetch(input, init));
+    this.auth = { "X-Share-Client": opts.client ?? "cli" };
     if (opts.clientId && opts.clientSecret) {
       this.auth["CF-Access-Client-Id"] = opts.clientId;
       this.auth["CF-Access-Client-Secret"] = opts.clientSecret;
@@ -105,18 +94,32 @@ export class ShareClient {
     return this.json("POST", `/api/bundles/${draft.slug}/${draft.version}/commit`);
   }
 
-  /** Draft, upload every file, commit. Nothing is visible until the commit. */
+  /**
+   * Draft, upload every file, commit. Nothing is visible until the commit.
+   * The first upload to fail stops the rest; the draft is left for the daily
+   * sweep. `onUploaded` hears of each file as it lands.
+   */
   async publishBundle(
     files: BundleFile[],
     opts: CommonOptions & { sandbox?: boolean } = {},
-    concurrency = 6,
+    run: { concurrency?: number; onUploaded?: (done: number, total: number, file: BundleFile) => void } = {},
   ): Promise<Item> {
     const draft = await this.createDraft(opts);
     const queue = [...files];
+    let done = 0;
+    let failed = false;
     const worker = async () => {
-      for (let file = queue.shift(); file; file = queue.shift()) await this.uploadFile(draft, file);
+      for (let file = queue.shift(); file && !failed; file = queue.shift()) {
+        try {
+          await this.uploadFile(draft, file);
+        } catch (e) {
+          failed = true;
+          throw e;
+        }
+        run.onUploaded?.(++done, files.length, file);
+      }
     };
-    await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(run.concurrency ?? 6, files.length) }, worker));
     return this.commit(draft);
   }
 
@@ -163,8 +166,9 @@ export class ShareClient {
     });
     if (res.ok) return res;
 
-    if (res.status >= 300 && res.status < 400) {
-      throw new ShareError(res.status, "access_denied", "Cloudflare Access did not accept the service token (redirected to login)");
+    // A browser hides a manual redirect as an opaque answer with status 0.
+    if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+      throw new ShareError(res.status || 401, "access_denied", "Cloudflare Access wants a login (the session or service token was not accepted)");
     }
     let code = "http_error";
     let message = `HTTP ${res.status}`;
