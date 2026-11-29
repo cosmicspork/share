@@ -1,7 +1,7 @@
 {
   "name": "share",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "build:spa": "bun install --frozen-lockfile --cwd spa && bun run --cwd spa build",
