@@ -5,7 +5,7 @@
 # it holds no credential of its own. It offers no tools: the page is the
 # plugin. cli/package.test.ts holds this file to what `share serve` answers.
 name = "share"
-version = "0.0.0"
+version = "1.0.0"
 contract = 1
 exec = ["bin/share", "serve"]
 egress = ["go-admin.joshbowen.net:443"]
