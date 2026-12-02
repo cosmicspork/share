@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/cosmicspork/share/compare/v1.0.0...v1.1.0) (2026-12-02)
+
+
+### Features
+
+* **spa:** make room for Tracon's navigation mark ([#11](https://github.com/cosmicspork/share/issues/11)) ([c7f0cdb](https://github.com/cosmicspork/share/commit/c7f0cdb46f82c5bb40e4b39f4699bcbbee04a139))
+
+
+### Bug Fixes
+
+* ship the fonts' licence texts with the built page ([#7](https://github.com/cosmicspork/share/issues/7)) ([260ee19](https://github.com/cosmicspork/share/commit/260ee19ddfbc7d44baa2f1b28b30c3f450042f1d))
+
 ## 1.0.0 (2026-11-29)
 
 
