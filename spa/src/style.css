@@ -9,7 +9,9 @@
 main {
   max-width: 1000px;
   margin: 0 auto;
-  padding: 20px 24px 96px;
+  /* The bottom adds Tracon's inset for its navigation mark when framed (the
+     .page-end padding, on top of the page's own); 0 standalone. */
+  padding: 20px 24px calc(96px + var(--tracon-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -103,7 +105,8 @@ textarea { font: 13px/1.5 var(--mono); resize: vertical; width: 100%; }
 
 .foot, .confirm, .submit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .foot { border-top: 1px solid var(--rule); padding-top: 12px; }
-.confirm { background: linear-gradient(90deg, var(--wash-crit), var(--s1) 50%); border-left: 3px solid var(--crit); border-radius: 4px; padding: 8px 12px; }
+/* Its bar and wash are .tone-crit's; the bar is an inset shadow, so the text starts 3px further in. */
+.confirm { border-radius: 4px; padding: 8px 12px 8px 15px; }
 .submit .hint { flex: 1 1 280px; font-size: 12.5px; }
 .submit .btn { padding: 9px 16px; }
 
@@ -127,7 +130,7 @@ textarea { font: 13px/1.5 var(--mono); resize: vertical; width: 100%; }
 
 .wide-only { display: flex; }
 @media (max-width: 700px) {
-  main { padding: 16px 16px 112px; }
+  main { padding: 16px 16px calc(112px + var(--tracon-inset-bottom, 0px)); }
   .wide-only { display: none; }
   .filters .segmented { display: flex; flex: 1 1 100%; }
   .filters .segmented button { flex: 1; padding-inline: 4px; }

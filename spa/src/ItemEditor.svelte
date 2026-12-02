@@ -96,7 +96,7 @@
   {/if}
 
   {#if confirming}
-    <div class="confirm" role="alertdialog" aria-label="Delete {item.slug}">
+    <div class="confirm tone-crit" role="alertdialog" aria-label="Delete {item.slug}">
       <span>Delete <b class="mono-text">/{item.slug}</b>? Its URL stops working at once and this cannot be undone.</span>
       <span class="spacer"></span>
       <button class="lnk" type="button" onclick={() => (confirming = false)} disabled={busy}>Keep it</button>
