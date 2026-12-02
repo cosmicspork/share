@@ -150,7 +150,9 @@
     <div class="h4">
       {#if !framed}share{:else}Items{/if}
       <b>{host ? `${host} · ` : ''}{shown.length === items.length ? count(items.length, 'item') : `${shown.length} of ${count(items.length, 'item')}`}</b>
-      <span class="tr-aside wide-only"><button class="btn p" type="button" onclick={() => start('bundle')}>New</button></span>
+      <!-- Framed, Tracon's navigation mark takes the corner the floating + sits in,
+           so "New" is the way to make something at every width. -->
+      <span class="tr-aside" class:wide-only={!framed}><button class="btn p" type="button" onclick={() => start('bundle')}>New</button></span>
     </div>
 
     <div class="filters">
@@ -200,6 +202,6 @@
       {/if}
     </LoadGate>
 
-    <Fab onpick={(kind) => start(kind)} />
+    {#if !framed}<Fab onpick={(kind) => start(kind)} />{/if}
   {/if}
 </main>
