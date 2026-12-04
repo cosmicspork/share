@@ -3,18 +3,26 @@
 // requests arrive here, signed as the operator's, and are passed on to the
 // admin host with the Access service token the node lent to that one request.
 //
+// It also offers agents tools (cli/tools.ts): reads answer at once, and every
+// write runs only from a card the operator approved, against the preview the
+// card showed. Each call is made with the token lent to that call.
+//
 // So this process holds no credential: none in its environment, none on disk,
-// none kept between requests. It offers no tools; the page is the plugin.
+// none kept between requests.
 import { unlinkSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { MAX_FILE_BYTES } from "../src/shared/limits";
+import { ShareClient, ShareError } from "./client";
 import { DEFAULT_ADMIN_URL } from "./config";
-import { ContextError, pageArgumentsSha256, Verifier } from "./contract";
+import { callArgumentsSha256, type Context, ContextError, pageArgumentsSha256, Verifier } from "./contract";
+import { call, preview, TOOLS, ToolError, WRITES } from "./tools";
 
 export const PLUGIN = "share";
 /** The tool name a node signs a page request under. */
 const PAGE_TOOL = "tracon/ui";
 const MCP_PROTOCOL = "2025-06-18";
+/** A call or preview its caller context does not allow. */
+const REFUSED = -32001;
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body) + "\n", { status, headers: { "Content-Type": "application/json; charset=utf-8" } });
@@ -22,11 +30,47 @@ const json = (body: unknown, status = 200): Response =>
 /** An error in the admin API's own envelope, so the page reports it the same way. */
 const refuse = (status: number, code: string, message: string): Response => json({ error: { code, message } }, status);
 
-/** The MCP side: enough to tell a node this process is up and has no tools. */
-function mcp(message: { id?: unknown; method?: unknown; params?: { protocolVersion?: unknown } }): Response {
+interface Message {
+  id?: unknown;
+  method?: unknown;
+  params?: {
+    protocolVersion?: unknown;
+    name?: unknown;
+    arguments?: unknown;
+    _meta?: { tracon?: unknown };
+  };
+}
+
+/** The lent token, as a client for the admin host it names, or why there is none. */
+function lentClient(lent: Context["credentials"] | undefined, upstream: Upstream): ShareClient | string {
+  const token = Object.values(lent ?? {}).find((c) => c.CF_ACCESS_CLIENT_ID && c.CF_ACCESS_CLIENT_SECRET);
+  if (!token) return "No share credential was lent: bind one with CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET to this channel.";
+  // The binding may name another admin host (a second deployment, or a
+  // local one while developing); otherwise it is the one the manifest declares.
+  let adminUrl = upstream.adminUrl;
+  if (token.SHARE_ADMIN_URL) {
+    try {
+      adminUrl = new URL(token.SHARE_ADMIN_URL).origin;
+    } catch {
+      return "The share credential's SHARE_ADMIN_URL is not a URL.";
+    }
+  }
+  return new ShareClient({
+    adminUrl,
+    client: "tracon",
+    clientId: token.CF_ACCESS_CLIENT_ID,
+    clientSecret: token.CF_ACCESS_CLIENT_SECRET,
+    fetch: upstream.fetch,
+  });
+}
+
+/** The MCP side: the tools, their previews, and calls the node signed. */
+async function mcp(message: Message, verifier: Verifier, upstream: Upstream): Promise<Response> {
   // A notification has no id and gets no answer.
   if (message.id === undefined || message.id === null) return new Response(null, { status: 202 });
   const answer = (result: unknown) => json({ jsonrpc: "2.0", id: message.id, result });
+  const fail = (code: number, text: string, data?: unknown) =>
+    json({ jsonrpc: "2.0", id: message.id, error: { code, message: text, ...(data === undefined ? {} : { data }) } });
   switch (message.method) {
     case "initialize":
       return answer({
@@ -37,11 +81,54 @@ function mcp(message: { id?: unknown; method?: unknown; params?: { protocolVersi
     case "ping":
       return answer({});
     case "tools/list":
-      return answer({ tools: [] });
+      return answer({ tools: TOOLS });
+    case "tools/call":
+    case "tracon/preview": {
+      const name = message.params?.name;
+      if (typeof name !== "string" || !TOOLS.some((t) => t.name === name)) return fail(-32602, `share has no tool ${String(name)}`);
+      const args = message.params?.arguments ?? {};
+      if (typeof args !== "object" || Array.isArray(args)) return fail(-32602, "arguments must be an object");
+      let ctx: Context & { preview_token?: string };
+      try {
+        ctx = await verifier.verify(message.params?._meta?.tracon, name, await callArgumentsSha256(args));
+        // 7: a write runs only from a card the operator approved.
+        if (message.method === "tools/call" && WRITES.has(name) && !ctx.approval_id) {
+          throw new ContextError(7, `${name} runs only once the operator has approved it on a card`);
+        }
+      } catch (e) {
+        if (!(e instanceof ContextError)) throw e;
+        console.error(`refused ${String(message.method)} ${name} at check ${e.check}: ${e.message}`);
+        return fail(REFUSED, `refused: ${e.message} (check ${e.check})`);
+      }
+      const client = lentClient(ctx.credentials, upstream);
+      const asPreview = message.method === "tracon/preview";
+      if (typeof client === "string") return asPreview ? fail(-32003, client) : answer(errorResult(client));
+      try {
+        if (asPreview) {
+          if (!WRITES.has(name)) return answer({ previewable: false, summary: `${name} on share`, body: "A read: it changes nothing.", token: null });
+          return answer(await preview(client, name, args as Record<string, unknown>));
+        }
+        const out = await call(client, name, args as Record<string, unknown>, ctx.preview_token);
+        return answer({ content: [{ type: "text", text: JSON.stringify(out, null, 2) }] });
+      } catch (e) {
+        if (e instanceof ToolError) {
+          // A preview's refusal shows on the card; a stale write fails its approval.
+          if (asPreview || e.data !== undefined) return fail(e.code, e.message, e.data);
+          return answer(errorResult(e.message));
+        }
+        if (e instanceof ShareError) {
+          const text = `${e.code}: ${e.message}`;
+          return asPreview ? fail(-32003, text) : answer(errorResult(text));
+        }
+        throw e;
+      }
+    }
     default:
-      return json({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: `share has no ${String(message.method)}` } });
+      return fail(-32601, `share has no ${String(message.method)}`);
   }
 }
+
+const errorResult = (text: string) => ({ content: [{ type: "text", text }], isError: true });
 
 function decodeContext(header: string | null): unknown {
   if (!header) return null;
@@ -64,11 +151,13 @@ export function handler(verifier: Verifier, upstream: Upstream): (req: Request) 
     const url = new URL(req.url);
     if (url.pathname === "/" || url.pathname === "/mcp") {
       if (req.method !== "POST") return new Response(null, { status: 405 });
+      let message: Message;
       try {
-        return mcp((await req.json()) as Parameters<typeof mcp>[0]);
+        message = (await req.json()) as Message;
       } catch {
         return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "not JSON" } }, 400);
       }
+      return mcp(message, verifier, upstream);
     }
     if (!url.pathname.startsWith("/api/")) return refuse(404, "not_found", "not found");
 
@@ -82,7 +171,7 @@ export function handler(verifier: Verifier, upstream: Upstream): (req: Request) 
         PAGE_TOOL,
         await pageArgumentsSha256(req.method, path, body),
       );
-      // Only the operator's own page asks here; share offers nothing to an agent.
+      // Only the operator's own page asks here; agents use the tools.
       if (ctx.caller?.kind !== "operator") throw new ContextError(7, "only the operator's page may call share");
       lent = ctx.credentials ?? {};
     } catch (e) {
@@ -91,25 +180,10 @@ export function handler(verifier: Verifier, upstream: Upstream): (req: Request) 
       return refuse(403, "bad_context", `not a request from this node (check ${e.check})`);
     }
 
-    const token = Object.values(lent).find((c) => c.CF_ACCESS_CLIENT_ID && c.CF_ACCESS_CLIENT_SECRET);
-    if (!token) {
-      return refuse(
-        503,
-        "no_credential",
-        "No share credential was lent: bind one with CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET to this channel.",
-      );
-    }
-
-    // The binding may name another admin host (a second deployment, or a
-    // local one while developing); otherwise it is the one the manifest declares.
-    let adminUrl = upstream.adminUrl;
-    if (token.SHARE_ADMIN_URL) {
-      try {
-        adminUrl = new URL(token.SHARE_ADMIN_URL).origin;
-      } catch {
-        return refuse(503, "no_credential", "The share credential's SHARE_ADMIN_URL is not a URL.");
-      }
-    }
+    const client = lentClient(lent, upstream);
+    if (typeof client === "string") return refuse(503, "no_credential", client);
+    const token = Object.values(lent).find((c) => c.CF_ACCESS_CLIENT_ID && c.CF_ACCESS_CLIENT_SECRET)!;
+    const adminUrl = client.base;
 
     const headers: Record<string, string> = {
       "CF-Access-Client-Id": token.CF_ACCESS_CLIENT_ID!,

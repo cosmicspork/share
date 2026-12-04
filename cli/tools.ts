@@ -1,0 +1,536 @@
+// share's agent tools under Tracon. Reads answer directly. Every write is
+// consequential in the manifest, so the node asks the operator on a card for
+// each call, and the card shows `preview`'s account of what would become
+// public (or stop being). The approved call is applied against that preview:
+// if the item it showed has changed since, nothing is written and the call is
+// refused as stale.
+import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, MAX_FILE_BYTES, MAX_PASTE_BYTES } from "../src/shared/limits";
+import { normalizePath } from "../src/shared/paths";
+import { type BundleFile, type CommonOptions, type Item, ShareClient, ShareError } from "./client";
+import { canonical } from "./contract";
+
+/** A tool as `tools/list` gives it, and as `tracon-plugin.toml` declares it. */
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations: Record<string, boolean>;
+}
+
+const string = (description: string) => ({ type: "string", description });
+const SLUG = string("The item's slug: the path after the public host, e.g. report for https://go.joshbowen.net/report.");
+const NEW_SLUG = string(
+  "The slug to publish at: 1-63 lowercase letters, digits or dashes, starting with a letter or digit. Leave it out for a random one.",
+);
+const TITLE = string("A title, shown in the operator's library. At most 200 characters.");
+const EXPIRES = string('When it stops being served: a duration ("36h", "7d", "2w") or an ISO 8601 time. Leave it out to keep it until deleted.');
+const REPLACE = {
+  type: "boolean",
+  description: "Overwrite the item already at slug, whatever kind it is. Without it, a slug that is taken is refused.",
+};
+
+const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const write = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+const SIGN_OFF = "Runs only once the operator approves this call on a card showing what it publishes.";
+
+export const TOOLS: ToolDefinition[] = [
+  {
+    name: "list",
+    description:
+      "List what is published on share: bundles (static sites), pastes and links, newest first, each with its public URL, title, size and expiry.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["bundle", "paste", "link"], description: "Only this kind." },
+        limit: { type: "integer", minimum: 1, maximum: 1000, description: "At most this many; 200 unless you say." },
+      },
+    },
+    annotations: read,
+  },
+  {
+    name: "show",
+    description: "One published item by slug: its kind, public URL, title, size, file count, sandbox and expiry.",
+    inputSchema: { type: "object", properties: { slug: SLUG }, required: ["slug"] },
+    annotations: read,
+  },
+  {
+    name: "publish_bundle",
+    description:
+      "Publish a static site (HTML, CSS, JS, images) at a public URL anyone with the link can open, outside Tracon. " +
+      "Use it when a page or report has to be reachable by people or tools that cannot see this session. " +
+      "Give every file's content: index.html at the root is the page served at the URL. " +
+      "Text files as written; binary files (images, fonts) base64-encoded with encoding base64. " +
+      `At most ${MAX_BUNDLE_FILES} files and ${MAX_BUNDLE_BYTES / 1024 / 1024} MiB. ` +
+      "Pages are sandboxed unless sandbox is false: scripts run, but with no cookies, storage or same-origin requests. " +
+      SIGN_OFF,
+    inputSchema: {
+      type: "object",
+      properties: {
+        files: {
+          type: "array",
+          description: "Every file of the site, one of them index.html at the root.",
+          items: {
+            type: "object",
+            properties: {
+              path: string("Path inside the site, forward slashes, e.g. index.html or css/app.css."),
+              content: string("The file's content: as written, or base64 with encoding base64."),
+              encoding: { type: "string", enum: ["utf8", "base64"], description: "How content is written; utf8 unless you say." },
+            },
+            required: ["path", "content"],
+          },
+        },
+        slug: NEW_SLUG,
+        title: TITLE,
+        expires: EXPIRES,
+        sandbox: {
+          type: "boolean",
+          description: "Serve the pages sandboxed (the default). false only for pages you wrote and the operator trusts.",
+        },
+        replace: REPLACE,
+      },
+      required: ["files"],
+    },
+    annotations: write,
+  },
+  {
+    name: "publish_paste",
+    description:
+      "Publish text or Markdown at a public URL anyone with the link can read, outside Tracon; /raw beside it serves it as plain text. " +
+      `At most ${MAX_PASTE_BYTES / 1024 / 1024} MiB. ` +
+      SIGN_OFF,
+    inputSchema: {
+      type: "object",
+      properties: {
+        content: string("The text."),
+        content_type: string("A text/* media type: text/markdown renders as Markdown; text/plain unless you say."),
+        slug: NEW_SLUG,
+        title: TITLE,
+        expires: EXPIRES,
+        replace: REPLACE,
+      },
+      required: ["content"],
+    },
+    annotations: write,
+  },
+  {
+    name: "publish_link",
+    description: "Publish a short public link that redirects to an http(s) URL. " + SIGN_OFF,
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: string("Where the link goes: an absolute http or https URL."),
+        slug: NEW_SLUG,
+        title: TITLE,
+        expires: EXPIRES,
+        replace: REPLACE,
+      },
+      required: ["url"],
+    },
+    annotations: write,
+  },
+  {
+    name: "update",
+    description:
+      "Change a published item's title, expiry or (for a bundle) sandbox, keeping its content and URL. Give only what changes. " + SIGN_OFF,
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: SLUG,
+        title: string('Its new title; "" removes it.'),
+        expires: string('When it stops being served: a duration ("7d"), an ISO 8601 time, or "never".'),
+        sandbox: { type: "boolean", description: "Bundles only: serve its pages sandboxed or not." },
+      },
+      required: ["slug"],
+    },
+    annotations: write,
+  },
+  {
+    name: "delete",
+    description: "Delete a published item: its URL stops working at once and its content is removed. " + SIGN_OFF,
+    inputSchema: { type: "object", properties: { slug: SLUG }, required: ["slug"] },
+    annotations: write,
+  },
+];
+
+/** The tools that change something: each needs the operator's approval. */
+export const WRITES: ReadonlySet<string> = new Set(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name));
+
+/** A refusal the agent can act on: bad arguments, a taken slug. */
+export class ToolError extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data?: unknown,
+  ) {
+    super(message);
+    this.name = "ToolError";
+  }
+}
+
+const invalid = (message: string) => new ToolError(-32602, message);
+/** What jira-review uses for a write the plugin would refuse, so the card shows it. */
+const REFUSED = -32003;
+const STALE = -32002;
+
+type Args = Record<string, unknown>;
+
+function optionalString(args: Args, key: string): string | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") throw invalid(`${key} must be a string`);
+  return value;
+}
+
+function optionalBool(args: Args, key: string): boolean | undefined {
+  const value = args[key];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw invalid(`${key} must be true or false`);
+  return value;
+}
+
+function requiredString(args: Args, key: string): string {
+  const value = optionalString(args, key);
+  if (value === undefined || value === "") throw invalid(`${key} is required`);
+  return value;
+}
+
+/** `expires` as the admin API takes it. "never" only where `never` is allowed. */
+function expiry(value: string | undefined, never: boolean): { expires_in?: string; expires_at?: string | null } {
+  if (value === undefined) return {};
+  const text = value.trim();
+  if (never && text.toLowerCase() === "never") return { expires_at: null };
+  if (/^\d+[smhdw]$/.test(text)) return { expires_in: text };
+  const ms = Date.parse(text);
+  if (Number.isNaN(ms)) throw invalid(`expires must be a duration like "7d" or an ISO 8601 time${never ? ', or "never"' : ""}`);
+  return { expires_at: new Date(ms).toISOString() };
+}
+
+function common(args: Args): CommonOptions {
+  const slug = optionalString(args, "slug");
+  const title = optionalString(args, "title");
+  return {
+    ...(slug ? { slug } : {}),
+    ...(title ? { title } : {}),
+    ...(expiry(optionalString(args, "expires"), false) as Pick<CommonOptions, "expires_in" | "expires_at">),
+    ...(optionalBool(args, "replace") ? { replace: true } : {}),
+  };
+}
+
+interface DecodedFile {
+  path: string;
+  bytes: Uint8Array;
+}
+
+/** A bundle's files, checked as the commit checks them, before anything is sent. */
+function bundleFiles(args: Args): DecodedFile[] {
+  const files = args.files;
+  if (!Array.isArray(files) || files.length === 0) throw invalid("files must list the site's files");
+  if (files.length > MAX_BUNDLE_FILES) throw invalid(`${files.length} files; a bundle can have at most ${MAX_BUNDLE_FILES}`);
+  const seen = new Set<string>();
+  let total = 0;
+  const out = files.map((file, i): DecodedFile => {
+    if (typeof file !== "object" || file === null) throw invalid(`files[${i}] must be an object`);
+    const { path, content, encoding = "utf8" } = file as Args;
+    if (typeof path !== "string" || normalizePath(path) === null) throw invalid(`files[${i}].path cannot be published: ${String(path)}`);
+    if (seen.has(path)) throw invalid(`${path} is listed twice`);
+    seen.add(path);
+    if (typeof content !== "string") throw invalid(`${path}: content must be a string`);
+    let bytes: Uint8Array;
+    if (encoding === "base64") {
+      try {
+        bytes = Uint8Array.from(atob(content.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+      } catch {
+        throw invalid(`${path}: content is not base64`);
+      }
+    } else if (encoding === "utf8") {
+      bytes = new TextEncoder().encode(content);
+    } else {
+      throw invalid(`${path}: encoding must be utf8 or base64`);
+    }
+    if (bytes.byteLength > MAX_FILE_BYTES) throw invalid(`${path} is larger than ${MAX_FILE_BYTES} bytes`);
+    total += bytes.byteLength;
+    return { path, bytes };
+  });
+  if (!seen.has("index.html")) throw invalid("a bundle needs index.html at its root");
+  if (total > MAX_BUNDLE_BYTES) throw invalid(`${total} bytes; a bundle can be at most ${MAX_BUNDLE_BYTES}`);
+  return out;
+}
+
+function pasteContent(args: Args): string {
+  const content = args.content;
+  if (typeof content !== "string") throw invalid("content must be a string");
+  if (new TextEncoder().encode(content).byteLength > MAX_PASTE_BYTES) throw invalid(`a paste can be at most ${MAX_PASTE_BYTES} bytes`);
+  return content;
+}
+
+function linkTarget(args: Args): string {
+  const url = requiredString(args, "url");
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw invalid("url is not an absolute URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw invalid("only http and https URLs can be linked");
+  return parsed.href;
+}
+
+/** The item at `slug`, or null when there is none. */
+async function current(client: ShareClient, slug: string): Promise<Item | null> {
+  try {
+    return await client.get(slug);
+  } catch (e) {
+    if (e instanceof ShareError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+/** What an approved call is applied against: the item as the preview saw it. */
+const tokenOf = (slug: string, item: Item | null): string =>
+  canonical(item ? { slug, updated_at: item.updated_at, version: item.version } : { slug, absent: true });
+
+/** The token a write would be checked against, or null when it creates at a random slug. */
+async function stateToken(client: ShareClient, name: string, args: Args): Promise<string | null> {
+  const slug = optionalString(args, "slug");
+  if (!slug) return null;
+  return tokenOf(slug, await current(client, slug));
+}
+
+const size = (bytes: number): string =>
+  bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
+
+const when = (iso: string | null | undefined): string => (iso ? iso.replace("T", " ").replace(/\.\d+Z$|Z$/, " UTC") : "never");
+
+function expiresLine(args: Args): string {
+  const e = expiry(optionalString(args, "expires"), false);
+  if (e.expires_in) return `Expires in ${e.expires_in}.`;
+  if (e.expires_at) return `Expires at ${when(e.expires_at)}.`;
+  return "Never expires: it stays until deleted.";
+}
+
+/** A fenced block that the text cannot close early. */
+function fenced(text: string, lang = ""): string {
+  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
+  const fence = "`".repeat(longest + 1);
+  return `${fence}${lang}\n${text}\n${fence}`;
+}
+
+function excerpt(text: string, lines = 40, chars = 4000): string {
+  const kept = text.split("\n").slice(0, lines).join("\n").slice(0, chars);
+  return kept.length < text.length ? `${kept}\n…` : kept;
+}
+
+export interface Preview {
+  previewable: boolean;
+  summary: string;
+  body: string;
+  token: string | null;
+  changes?: { field: string; kind: string; before: string | null; after: string; argument?: string }[];
+}
+
+/** Where it would land, and what it would overwrite. */
+async function target(client: ShareClient, kind: string, args: Args): Promise<{ where: string; lines: string[]; token: string | null }> {
+  const slug = optionalString(args, "slug");
+  if (!slug) return { where: `a new ${kind} at a random slug`, lines: [], token: null };
+  const existing = await current(client, slug);
+  if (existing && !optionalBool(args, "replace")) {
+    throw new ToolError(REFUSED, `${slug} is taken by a ${existing.kind} (${existing.url}); call again with replace to overwrite it`);
+  }
+  if (!existing) return { where: `${kind} ${slug}`, lines: [], token: tokenOf(slug, null) };
+  return {
+    where: `${kind} ${slug}, replacing a ${existing.kind}`,
+    lines: [
+      `**Replaces** the ${existing.kind} at ${existing.url}${existing.title ? ` ("${existing.title}")` : ""}, published ${when(existing.created_at)}. Its content is deleted.`,
+    ],
+    token: tokenOf(slug, existing),
+  };
+}
+
+const PUBLIC = "Anyone with the link can open it, without signing in.";
+
+/** `tracon/preview` for a write: what would be published, changed or removed. A pure read. */
+export async function preview(client: ShareClient, name: string, args: Args): Promise<Preview> {
+  switch (name) {
+    case "publish_bundle": {
+      const files = bundleFiles(args);
+      common(args);
+      const sandbox = optionalBool(args, "sandbox") ?? true;
+      const total = files.reduce((n, f) => n + f.bytes.byteLength, 0);
+      const { where, lines, token } = await target(client, "bundle", args);
+      const index = new TextDecoder().decode(files.find((f) => f.path === "index.html")!.bytes);
+      const rows = files.map((f) => `| \`${f.path}\` | ${size(f.bytes.byteLength)} |`);
+      return {
+        previewable: true,
+        summary: `publish ${where}: ${files.length} file(s), ${size(total)}`,
+        body: [
+          `Publishes a static site at a public URL. ${PUBLIC}`,
+          ...lines,
+          optionalString(args, "title") ? `Title: ${optionalString(args, "title")}` : "",
+          expiresLine(args),
+          sandbox
+            ? "Sandboxed: its scripts run without cookies, storage or same-origin requests."
+            : "**Not sandboxed**: its scripts run with the content host's own origin.",
+          "",
+          "| File | Size |",
+          "|---|---|",
+          ...rows,
+          "",
+          "`index.html`:",
+          "",
+          fenced(excerpt(index), "html"),
+        ]
+          .filter((l, i, all) => l !== "" || all[i - 1] !== "")
+          .join("\n"),
+        token,
+      };
+    }
+    case "publish_paste": {
+      const content = pasteContent(args);
+      common(args);
+      const type = optionalString(args, "content_type") || "text/plain";
+      const { where, lines, token } = await target(client, "paste", args);
+      return {
+        previewable: true,
+        summary: `publish ${where}: ${size(new TextEncoder().encode(content).byteLength)} of ${type}`,
+        body: [`Publishes this text at a public URL. ${PUBLIC}`, ...lines, expiresLine(args), "", fenced(excerpt(content, 80, 8000))].join("\n"),
+        token,
+      };
+    }
+    case "publish_link": {
+      const url = linkTarget(args);
+      common(args);
+      const { where, lines, token } = await target(client, "link", args);
+      return {
+        previewable: true,
+        summary: `publish ${where} to ${url}`,
+        body: [`Publishes a public short link that redirects to <${url}>. ${PUBLIC}`, ...lines, expiresLine(args)].join("\n\n"),
+        token,
+      };
+    }
+    case "update": {
+      const slug = requiredString(args, "slug");
+      const item = await current(client, slug);
+      if (!item) throw new ToolError(REFUSED, `nothing is published at ${slug}`);
+      const changes: NonNullable<Preview["changes"]> = [];
+      const title = optionalString(args, "title");
+      if (title !== undefined && (title || null) !== item.title) {
+        changes.push({ field: "title", kind: "text", before: item.title, after: title, argument: "title" });
+      }
+      const e = expiry(optionalString(args, "expires"), true);
+      if (e.expires_in !== undefined || (e.expires_at !== undefined && e.expires_at !== item.expires_at)) {
+        const after = e.expires_in ? `in ${e.expires_in}` : when(e.expires_at);
+        changes.push({ field: "expires", kind: "text", before: when(item.expires_at), after, argument: "expires" });
+      }
+      const sandbox = optionalBool(args, "sandbox");
+      if (sandbox !== undefined) {
+        if (item.kind !== "bundle") throw invalid("sandbox only applies to bundles");
+        if (sandbox !== item.sandbox) {
+          changes.push({ field: "sandbox", kind: "text", before: String(item.sandbox), after: String(sandbox) });
+        }
+      }
+      if (changes.length === 0) throw new ToolError(REFUSED, `the call changes nothing on ${slug}`);
+      return {
+        previewable: true,
+        summary: `update ${item.kind} ${slug}`,
+        body: [
+          `Changes ${item.url}; its content and URL stay.`,
+          "",
+          ...changes.map((c) => `- ${c.field}: ${c.before || "none"} → ${c.after || "none"}`),
+          sandbox === false ? "\n**Not sandboxed** after this: its scripts run with the content host's own origin." : "",
+        ].join("\n"),
+        token: tokenOf(slug, item),
+        changes,
+      };
+    }
+    case "delete": {
+      const slug = requiredString(args, "slug");
+      const item = await current(client, slug);
+      if (!item) throw new ToolError(REFUSED, `nothing is published at ${slug}`);
+      return {
+        previewable: true,
+        summary: `delete ${item.kind} ${slug}`,
+        body: [
+          `Deletes ${item.url}${item.title ? ` ("${item.title}")` : ""}: the URL stops working at once and its content is removed.`,
+          `A ${item.kind}${item.kind === "bundle" ? ` of ${item.file_count} file(s)` : ""}, ${size(item.size)}, published ${when(item.created_at)}.`,
+        ].join("\n\n"),
+        token: tokenOf(slug, item),
+      };
+    }
+    default:
+      throw new ToolError(-32602, `${name} changes nothing to preview`);
+  }
+}
+
+/** Fields of an item worth telling an agent. */
+const shown = (item: Item) => ({
+  slug: item.slug,
+  kind: item.kind,
+  url: item.url,
+  title: item.title,
+  ...(item.kind === "link" ? { target: item.target } : {}),
+  ...(item.kind === "paste" ? { content_type: item.content_type } : {}),
+  ...(item.kind === "bundle" ? { file_count: item.file_count, sandbox: item.sandbox } : {}),
+  size: item.size,
+  created_at: item.created_at,
+  updated_at: item.updated_at,
+  expires_at: item.expires_at,
+  expired: item.expired,
+});
+
+/**
+ * A `tools/call`. `previewToken` is the token of the card the operator
+ * approved, when there was one: a write is applied only while the item it
+ * names is as the card showed it.
+ */
+export async function call(client: ShareClient, name: string, args: Args, previewToken?: string): Promise<unknown> {
+  if (WRITES.has(name) && previewToken !== undefined && (await stateToken(client, name, args)) !== previewToken) {
+    throw new ToolError(STALE, "the item has changed since the card was shown; nothing was written. Call again for a fresh card.", {
+      stale: true,
+    });
+  }
+  switch (name) {
+    case "list": {
+      const kind = optionalString(args, "kind");
+      if (kind !== undefined && !["bundle", "paste", "link"].includes(kind)) throw invalid("kind must be bundle, paste or link");
+      const limit = args.limit;
+      if (limit !== undefined && (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > 1000)) {
+        throw invalid("limit must be a whole number from 1 to 1000");
+      }
+      const items = await client.list({ kind: kind as Item["kind"] | undefined, limit: limit as number | undefined });
+      return { items: items.map(shown) };
+    }
+    case "show":
+      return shown(await client.get(requiredString(args, "slug")));
+    case "publish_bundle": {
+      const files: BundleFile[] = bundleFiles(args).map((f) => ({ path: f.path, body: f.bytes }));
+      const sandbox = optionalBool(args, "sandbox");
+      return shown(await client.publishBundle(files, { ...common(args), ...(sandbox === undefined ? {} : { sandbox }) }));
+    }
+    case "publish_paste": {
+      const content = pasteContent(args);
+      const type = optionalString(args, "content_type");
+      return shown(await client.createPaste({ ...common(args), content, ...(type ? { content_type: type } : {}) }));
+    }
+    case "publish_link":
+      return shown(await client.createLink({ ...common(args), url: linkTarget(args) }));
+    case "update": {
+      const slug = requiredString(args, "slug");
+      const title = optionalString(args, "title");
+      const sandbox = optionalBool(args, "sandbox");
+      const changes = {
+        ...(title === undefined ? {} : { title: title || null }),
+        ...expiry(optionalString(args, "expires"), true),
+        ...(sandbox === undefined ? {} : { sandbox }),
+      };
+      if (Object.keys(changes).length === 0) throw invalid("give title, expires or sandbox to change");
+      return shown(await client.patch(slug, changes));
+    }
+    case "delete": {
+      const slug = requiredString(args, "slug");
+      await client.remove(slug);
+      return { deleted: slug };
+    }
+    default:
+      throw new ToolError(-32602, `share has no tool ${name}`);
+  }
+}

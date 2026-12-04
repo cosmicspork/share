@@ -7,14 +7,15 @@ import { join } from "node:path";
 import packageJson from "../package.json";
 import { ShareClient } from "./client";
 import { PLUGIN } from "./serve";
+import { TOOLS } from "./tools";
 
 const ROOT = join(import.meta.dir, "..");
 const UI = join(ROOT, "spa", "dist");
 const manifest = Bun.TOML.parse(readFileSync(join(ROOT, "tracon-plugin.toml"), "utf8")) as Record<string, any>;
 
-test("the manifest is contract 1: a page, one credential, the admin host and no tools", () => {
+test("the manifest is contract 1: a page, one credential, the admin host and its tools", () => {
   // The node refuses a key it does not know, so the set is exact.
-  expect(Object.keys(manifest).sort()).toEqual(["contract", "credential", "egress", "exec", "name", "ui", "version"]);
+  expect(Object.keys(manifest).sort()).toEqual(["contract", "credential", "egress", "exec", "name", "tool", "ui", "version"]);
   expect(manifest.name).toBe(PLUGIN);
   expect(manifest.version).toBe(packageJson.version);
   expect(manifest.contract).toBe(1);
@@ -22,6 +23,23 @@ test("the manifest is contract 1: a page, one credential, the admin host and no 
   expect(manifest.egress).toEqual(["go-admin.joshbowen.net:443"]);
   expect(manifest.credential).toEqual([{ name: "share", pattern: "share" }]);
   expect(Object.keys(manifest.ui).sort()).toEqual(["entry", "icon", "title"]);
+});
+
+test("each tool is declared as `serve` lists it, and every write is consequential", () => {
+  // The node offers the tools from the manifest without starting share, and
+  // refuses a start whose tools/list describes one otherwise (tracon #1301).
+  expect(manifest.tool.map((t: { name: string }) => t.name)).toEqual(TOOLS.map((t) => t.name));
+  for (const tool of TOOLS) {
+    const declared = manifest.tool.find((t: { name: string }) => t.name === tool.name);
+    const writes = !tool.annotations.readOnlyHint;
+    expect(Object.keys(declared).sort(), tool.name).toEqual(
+      writes ? ["consequential", "description", "hint", "input_schema", "name"] : ["description", "hint", "input_schema", "name"],
+    );
+    expect(declared.hint, tool.name).toBe(writes ? "write" : "read");
+    if (writes) expect(declared.consequential, tool.name).toBe(true);
+    expect(declared.description.trim(), tool.name).toBe(tool.description.trim());
+    expect(declared.input_schema, tool.name).toEqual(tool.inputSchema);
+  }
 });
 
 test("the built page is there, with the entry and the icon the manifest names", () => {

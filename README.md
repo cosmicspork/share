@@ -71,6 +71,33 @@ clipboard, the page shows the URL to copy by hand instead. Uploading a file over
 `tracon plugin add ./dist/share-<version>-<target>.tar.gz` installs that build
 on a scratch node.
 
+### Agent tools
+
+Under a node, agents get share's tools too, mostly to make something reachable
+outside Tracon: a report or page as a public bundle, a paste, a short link.
+
+| Tool | What it does |
+| ---- | ------------ |
+| `share__list`, `share__show` | Read the library: kind, public URL, title, size, expiry. Answer at once. |
+| `share__publish_bundle` | Publish a static site from the files in the call (text as written, binary as base64), with `index.html` at the root. |
+| `share__publish_paste` | Publish text or Markdown. |
+| `share__publish_link` | Publish a short link to an `http(s)` URL. |
+| `share__update` | Change a title, expiry (`"never"` clears it) or a bundle's sandbox. |
+| `share__delete` | Delete an item. |
+
+Every write is `consequential` in the manifest, so the node asks the operator on a
+card for each call, and no allow rule skips that. The card shows share's preview:
+that the result is public, the URL it lands at, what it replaces (a taken slug is
+refused unless the call says `replace`), the bundle's files and the start of its
+`index.html`, or the fields an update changes. The approved call is applied
+against that preview: if the item at the slug changed after the card was shown,
+nothing is written and the call fails as stale. `share serve` also refuses any
+write whose caller context carries no approval. Each call is made with the
+credential lent to it, as the page's requests are.
+
+The manifest declares each tool's `description` and `input_schema`, so the node
+lists the tools without starting share. That needs Tracon 0.69 or later.
+
 ## CLI
 
 ```sh
