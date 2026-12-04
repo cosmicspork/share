@@ -2,8 +2,10 @@
 # ui/ and forwards its api/ requests to `share serve --socket <path> --data
 # <dir>`, signed as the operator's. That process passes each one on to the
 # admin host with the Access service token the node lent to that request, so
-# it holds no credential of its own. It offers no tools: the page is the
-# plugin. cli/package.test.ts holds this file to what `share serve` answers.
+# it holds no credential of its own. Its tools (cli/tools.ts) let an agent
+# publish too: list and show read, and every write is consequential, so each
+# call waits on a card showing what it would publish, replace or delete.
+# cli/package.test.ts holds this file to what `share serve` answers.
 name = "share"
 version = "1.1.0"
 contract = 1
@@ -15,6 +17,116 @@ egress = ["go-admin.joshbowen.net:443"]
 [[credential]]
 name = "share"
 pattern = "share"
+
+# Each [[tool]] declares the description and input_schema `serve` lists, so
+# the node offers the tools without starting share and starts it on the first
+# call. Nodes before Tracon 0.69 refuse both keys.
+
+[[tool]]
+name = "list"
+hint = "read"
+description = "List what is published on share: bundles (static sites), pastes and links, newest first, each with its public URL, title, size and expiry."
+
+[tool.input_schema]
+type = "object"
+
+[tool.input_schema.properties]
+kind = { type = "string", enum = ["bundle", "paste", "link"], description = "Only this kind." }
+limit = { type = "integer", minimum = 1, maximum = 1000, description = "At most this many; 200 unless you say." }
+
+[[tool]]
+name = "show"
+hint = "read"
+description = "One published item by slug: its kind, public URL, title, size, file count, sandbox and expiry."
+
+[tool.input_schema]
+type = "object"
+required = ["slug"]
+
+[tool.input_schema.properties]
+slug = { type = "string", description = "The item's slug: the path after the public host, e.g. report for https://go.joshbowen.net/report." }
+
+[[tool]]
+name = "publish_bundle"
+hint = "write"
+consequential = true
+description = "Publish a static site (HTML, CSS, JS, images) at a public URL anyone with the link can open, outside Tracon. Use it when a page or report has to be reachable by people or tools that cannot see this session. Give every file's content: index.html at the root is the page served at the URL. Text files as written; binary files (images, fonts) base64-encoded with encoding base64. At most 256 files and 20 MiB. Pages are sandboxed unless sandbox is false: scripts run, but with no cookies, storage or same-origin requests. Runs only once the operator approves this call on a card showing what it publishes."
+
+[tool.input_schema]
+type = "object"
+required = ["files"]
+
+[tool.input_schema.properties]
+files = { type = "array", description = "Every file of the site, one of them index.html at the root.", items = { type = "object", properties = { path = { type = "string", description = "Path inside the site, forward slashes, e.g. index.html or css/app.css." }, content = { type = "string", description = "The file's content: as written, or base64 with encoding base64." }, encoding = { type = "string", enum = ["utf8", "base64"], description = "How content is written; utf8 unless you say." } }, required = ["path", "content"] } }
+slug = { type = "string", description = "The slug to publish at: 1-63 lowercase letters, digits or dashes, starting with a letter or digit. Leave it out for a random one." }
+title = { type = "string", description = "A title, shown in the operator's library. At most 200 characters." }
+expires = { type = "string", description = "When it stops being served: a duration (\"36h\", \"7d\", \"2w\") or an ISO 8601 time. Leave it out to keep it until deleted." }
+sandbox = { type = "boolean", description = "Serve the pages sandboxed (the default). false only for pages you wrote and the operator trusts." }
+replace = { type = "boolean", description = "Overwrite the item already at slug, whatever kind it is. Without it, a slug that is taken is refused." }
+
+[[tool]]
+name = "publish_paste"
+hint = "write"
+consequential = true
+description = "Publish text or Markdown at a public URL anyone with the link can read, outside Tracon; /raw beside it serves it as plain text. At most 1 MiB. Runs only once the operator approves this call on a card showing what it publishes."
+
+[tool.input_schema]
+type = "object"
+required = ["content"]
+
+[tool.input_schema.properties]
+content = { type = "string", description = "The text." }
+content_type = { type = "string", description = "A text/* media type: text/markdown renders as Markdown; text/plain unless you say." }
+slug = { type = "string", description = "The slug to publish at: 1-63 lowercase letters, digits or dashes, starting with a letter or digit. Leave it out for a random one." }
+title = { type = "string", description = "A title, shown in the operator's library. At most 200 characters." }
+expires = { type = "string", description = "When it stops being served: a duration (\"36h\", \"7d\", \"2w\") or an ISO 8601 time. Leave it out to keep it until deleted." }
+replace = { type = "boolean", description = "Overwrite the item already at slug, whatever kind it is. Without it, a slug that is taken is refused." }
+
+[[tool]]
+name = "publish_link"
+hint = "write"
+consequential = true
+description = "Publish a short public link that redirects to an http(s) URL. Runs only once the operator approves this call on a card showing what it publishes."
+
+[tool.input_schema]
+type = "object"
+required = ["url"]
+
+[tool.input_schema.properties]
+url = { type = "string", description = "Where the link goes: an absolute http or https URL." }
+slug = { type = "string", description = "The slug to publish at: 1-63 lowercase letters, digits or dashes, starting with a letter or digit. Leave it out for a random one." }
+title = { type = "string", description = "A title, shown in the operator's library. At most 200 characters." }
+expires = { type = "string", description = "When it stops being served: a duration (\"36h\", \"7d\", \"2w\") or an ISO 8601 time. Leave it out to keep it until deleted." }
+replace = { type = "boolean", description = "Overwrite the item already at slug, whatever kind it is. Without it, a slug that is taken is refused." }
+
+[[tool]]
+name = "update"
+hint = "write"
+consequential = true
+description = "Change a published item's title, expiry or (for a bundle) sandbox, keeping its content and URL. Give only what changes. Runs only once the operator approves this call on a card showing what it publishes."
+
+[tool.input_schema]
+type = "object"
+required = ["slug"]
+
+[tool.input_schema.properties]
+slug = { type = "string", description = "The item's slug: the path after the public host, e.g. report for https://go.joshbowen.net/report." }
+title = { type = "string", description = "Its new title; \"\" removes it." }
+expires = { type = "string", description = "When it stops being served: a duration (\"7d\"), an ISO 8601 time, or \"never\"." }
+sandbox = { type = "boolean", description = "Bundles only: serve its pages sandboxed or not." }
+
+[[tool]]
+name = "delete"
+hint = "write"
+consequential = true
+description = "Delete a published item: its URL stops working at once and its content is removed. Runs only once the operator approves this call on a card showing what it publishes."
+
+[tool.input_schema]
+type = "object"
+required = ["slug"]
+
+[tool.input_schema.properties]
+slug = { type = "string", description = "The item's slug: the path after the public host, e.g. report for https://go.joshbowen.net/report." }
 
 [ui]
 entry = "ui/index.html"

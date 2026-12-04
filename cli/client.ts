@@ -55,7 +55,8 @@ export class ShareError extends Error {
 }
 
 export class ShareClient {
-  private readonly base: string;
+  /** The admin host's URL, without a trailing slash. */
+  readonly base: string;
   private readonly auth: Record<string, string>;
   private readonly fetch: Fetch;
 
@@ -123,8 +124,11 @@ export class ShareClient {
     return this.commit(draft);
   }
 
-  async list(opts: { kind?: Kind } = {}): Promise<Item[]> {
-    const query = opts.kind ? `?kind=${opts.kind}` : "";
+  async list(opts: { kind?: Kind; limit?: number } = {}): Promise<Item[]> {
+    const params = new URLSearchParams();
+    if (opts.kind) params.set("kind", opts.kind);
+    if (opts.limit !== undefined) params.set("limit", String(opts.limit));
+    const query = params.size ? `?${params}` : "";
     return (await this.json<{ items: Item[] }>("GET", `/api/items${query}`)).items;
   }
 
