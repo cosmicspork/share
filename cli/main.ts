@@ -26,7 +26,7 @@ options:
 
 Prints the published URL on stdout. Credentials: SHARE_ACCESS_CLIENT_ID and
 SHARE_ACCESS_CLIENT_SECRET, or client_id / client_secret in
-${configPath()}`;
+${configPath() ?? "~/.config/share/config.toml"}`;
 
 class UsageError extends Error {}
 

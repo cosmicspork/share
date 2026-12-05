@@ -11,9 +11,23 @@ export interface Config {
 
 export const DEFAULT_ADMIN_URL = "https://go-admin.joshbowen.net";
 
-export function configPath(): string {
-  const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
-  return join(base, "share", "config.toml");
+/**
+ * Where the config file lives, or undefined when there is nowhere to look: a
+ * Tracon node can start `share serve` with no HOME and a uid that has no
+ * passwd entry (a container), where `homedir()` throws.
+ */
+export function configPath(
+  env: Record<string, string | undefined> = process.env,
+  home: () => string = homedir,
+): string | undefined {
+  if (env.XDG_CONFIG_HOME) return join(env.XDG_CONFIG_HOME, "share", "config.toml");
+  let dir: string;
+  try {
+    dir = home();
+  } catch {
+    return undefined;
+  }
+  return dir ? join(dir, ".config", "share", "config.toml") : undefined;
 }
 
 /**
@@ -26,7 +40,7 @@ export function configPath(): string {
 export async function loadConfig(): Promise<Config> {
   let file: Record<string, unknown> = {};
   const path = configPath();
-  if (existsSync(path)) {
+  if (path && existsSync(path)) {
     try {
       file = Bun.TOML.parse(await readFile(path, "utf8")) as Record<string, unknown>;
     } catch (e) {
