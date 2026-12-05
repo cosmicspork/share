@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/cosmicspork/share/compare/v1.2.0...v1.2.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **spa:** send no X-Share-Client header from a page framed by Tracon ([#14](https://github.com/cosmicspork/share/issues/14)) ([ec16836](https://github.com/cosmicspork/share/commit/ec1683687cece2444955bd0b303b80e4be261971))
+
 ## [1.2.0](https://github.com/cosmicspork/share/compare/v1.1.0...v1.2.0) (2026-12-04)
 
 
