@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.2](https://github.com/cosmicspork/share/compare/v1.2.1...v1.2.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **cli:** start without a home directory ([#16](https://github.com/cosmicspork/share/issues/16)) ([047be0a](https://github.com/cosmicspork/share/commit/047be0adcc8a9d498397a6f13a079c2c90fafdb4))
+
 ## [1.2.1](https://github.com/cosmicspork/share/compare/v1.2.0...v1.2.1) (2026-12-05)
 
 
