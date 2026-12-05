@@ -32,8 +32,12 @@ export interface ClientOptions {
    * framed under another path) passes "." so every request is relative to it.
    */
   adminUrl: string;
-  /** What the X-Share-Client header says; "cli" unless told otherwise. */
-  client?: string;
+  /**
+   * What the X-Share-Client header says; "cli" unless told otherwise. null
+   * sends none: a page framed by a Tracon node may send only the headers the
+   * node's CORS allows, and `share serve` adds its own on the way through.
+   */
+  client?: string | null;
   /** Access service token. */
   clientId?: string;
   clientSecret?: string;
@@ -64,7 +68,7 @@ export class ShareClient {
     this.base = opts.adminUrl.replace(/\/+$/, "");
     // Called as a plain function: a browser's fetch refuses any other `this`.
     this.fetch = opts.fetch ?? ((input, init) => fetch(input, init));
-    this.auth = { "X-Share-Client": opts.client ?? "cli" };
+    this.auth = opts.client === null ? {} : { "X-Share-Client": opts.client ?? "cli" };
     if (opts.clientId && opts.clientSecret) {
       this.auth["CF-Access-Client-Id"] = opts.clientId;
       this.auth["CF-Access-Client-Secret"] = opts.clientSecret;

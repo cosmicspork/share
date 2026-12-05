@@ -2,11 +2,12 @@
 // relative to the page: the admin host serves it at `/`, a Tracon node under
 // `/t/<token>/`, and both answer `api/...` beside it.
 import { ShareClient, ShareError } from '../../../cli/client';
+import { framed } from './mode';
 
 export type { BundleFile, CommonOptions, Draft, Item, Kind } from '../../../cli/client';
 export { ShareError };
 
-export const share = new ShareClient({ adminUrl: '.', client: 'ui' });
+export const share = new ShareClient({ adminUrl: '.', client: framed ? null : 'ui' });
 
 /** What to tell the person when a call fails. */
 export function explain(e: unknown): string {
