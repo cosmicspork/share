@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/cosmicspork/share/compare/v1.1.0...v1.2.0) (2026-12-04)
+
+
+### Features
+
+* agent tools, with every write signed off on a card ([#12](https://github.com/cosmicspork/share/issues/12)) ([08541e6](https://github.com/cosmicspork/share/commit/08541e6c62e7a85c4de83689dac68442abc9536f))
+
 ## [1.1.0](https://github.com/cosmicspork/share/compare/v1.0.0...v1.1.0) (2026-12-02)
 
 
