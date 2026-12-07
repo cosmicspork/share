@@ -3,11 +3,14 @@
 // each call, and the card shows `preview`'s account of what would become
 // public (or stop being). The approved call is applied against that preview:
 // if the item it showed has changed since, nothing is written and the call is
-// refused as stale.
+// refused as stale. A publish may name files on the node's host by path
+// (cli/sources.ts); the preview token then carries a digest of each file the
+// card showed, and the call publishes only bytes that still match it.
 import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, MAX_FILE_BYTES, MAX_PASTE_BYTES } from "../src/shared/limits";
 import { normalizePath } from "../src/shared/paths";
 import { type BundleFile, type CommonOptions, type Item, ShareClient, ShareError } from "./client";
-import { canonical } from "./contract";
+import { canonical, sha256Hex } from "./contract";
+import { type HostFiles, readSource, regularFileSize, resolveSource, SETTING, SourceError, walkSource } from "./sources";
 
 /** A tool as `tools/list` gives it, and as `tracon-plugin.toml` declares it. */
 export interface ToolDefinition {
@@ -32,6 +35,9 @@ const REPLACE = {
 const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 const SIGN_OFF = "Runs only once the operator approves this call on a card showing what it publishes.";
+const FROM_HOST =
+  `A path is a file on the host the Tracon node runs on, not in your sandbox, and is read only under the directories the operator lists in share's ${SETTING} setting (off unless set). ` +
+  "The card shows each such file's size and SHA-256, and the approved call publishes it only if it still has that digest; if anything changed, nothing is published and you call again for a fresh card.";
 
 export const TOOLS: ToolDefinition[] = [
   {
@@ -58,9 +64,11 @@ export const TOOLS: ToolDefinition[] = [
     description:
       "Publish a static site (HTML, CSS, JS, images) at a public URL anyone with the link can open, outside Tracon. " +
       "Use it when a page or report has to be reachable by people or tools that cannot see this session. " +
-      "Give every file's content: index.html at the root is the page served at the URL. " +
-      "Text files as written; binary files (images, fonts) base64-encoded with encoding base64. " +
-      `At most ${MAX_BUNDLE_FILES} files and ${MAX_BUNDLE_BYTES / 1024 / 1024} MiB. ` +
+      "Give every file: index.html at the root is the page served at the URL. " +
+      "Write a file's content in the call (text as written; binary files such as images and fonts base64-encoded with encoding base64), " +
+      "or name it by source_path, or give source_dir to publish a whole directory. " +
+      FROM_HOST +
+      ` At most ${MAX_BUNDLE_FILES} files and ${MAX_BUNDLE_BYTES / 1024 / 1024} MiB. ` +
       "Pages are sandboxed unless sandbox is false: scripts run, but with no cookies, storage or same-origin requests. " +
       SIGN_OFF,
     inputSchema: {
@@ -68,17 +76,21 @@ export const TOOLS: ToolDefinition[] = [
       properties: {
         files: {
           type: "array",
-          description: "Every file of the site, one of them index.html at the root.",
+          description: "Files of the site, each with content or a source_path. With source_dir, files beside it, at paths it does not hold.",
           items: {
             type: "object",
             properties: {
               path: string("Path inside the site, forward slashes, e.g. index.html or css/app.css."),
               content: string("The file's content: as written, or base64 with encoding base64."),
               encoding: { type: "string", enum: ["utf8", "base64"], description: "How content is written; utf8 unless you say." },
+              source_path: string("In place of content: the absolute path of a regular file on the node's host, under a publish root."),
             },
-            required: ["path", "content"],
+            required: ["path"],
           },
         },
+        source_dir: string(
+          "The absolute path of a directory on the node's host, under a publish root, published as the site: every regular file under it at its path relative to it, skipping dotfiles and symlinks. It needs index.html at its top.",
+        ),
         slug: NEW_SLUG,
         title: TITLE,
         expires: EXPIRES,
@@ -88,7 +100,6 @@ export const TOOLS: ToolDefinition[] = [
         },
         replace: REPLACE,
       },
-      required: ["files"],
     },
     annotations: write,
   },
@@ -96,19 +107,23 @@ export const TOOLS: ToolDefinition[] = [
     name: "publish_paste",
     description:
       "Publish text or Markdown at a public URL anyone with the link can read, outside Tracon; /raw beside it serves it as plain text. " +
-      `At most ${MAX_PASTE_BYTES / 1024 / 1024} MiB. ` +
+      "Give the text as content, or name a UTF-8 text file by source_path. " +
+      FROM_HOST +
+      ` At most ${MAX_PASTE_BYTES / 1024 / 1024} MiB. ` +
       SIGN_OFF,
     inputSchema: {
       type: "object",
       properties: {
         content: string("The text."),
-        content_type: string("A text/* media type: text/markdown renders as Markdown; text/plain unless you say."),
+        source_path: string("In place of content: the absolute path of a text file on the node's host, under a publish root."),
+        content_type: string(
+          "A text/* media type: text/markdown renders as Markdown; text/plain unless you say, or text/markdown for a source_path ending .md.",
+        ),
         slug: NEW_SLUG,
         title: TITLE,
         expires: EXPIRES,
         replace: REPLACE,
       },
-      required: ["content"],
     },
     annotations: write,
   },
@@ -216,52 +231,160 @@ function common(args: Args): CommonOptions {
   };
 }
 
+/** Reads the operator's host-file settings; called only when a call names a path. */
+export type HostLoader = () => Promise<HostFiles>;
+
+/** No settings at all: every path source is refused. */
+export const NO_HOST_FILES: HostLoader = async () => ({ roots: [], settings: "share's plugin.toml in this channel's data directory" });
+
+/** A host file that cannot be published, refused as the plugin's decision, so the card shows why. */
+async function fromHost<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (e) {
+    if (e instanceof SourceError) throw new ToolError(REFUSED, e.message);
+    if ((e as NodeJS.ErrnoException).code) throw new ToolError(REFUSED, (e as Error).message);
+    throw e;
+  }
+}
+
 interface DecodedFile {
   path: string;
   bytes: Uint8Array;
+  sha256: string;
+  /** The canonical path it was read from on the node's host; absent when it was written in the call. */
+  source?: string;
 }
 
-/** A bundle's files, checked as the commit checks them, before anything is sent. */
-function bundleFiles(args: Args): DecodedFile[] {
-  const files = args.files;
-  if (!Array.isArray(files) || files.length === 0) throw invalid("files must list the site's files");
+/** A bundle file as planned: inline bytes, or a host file and the size it had when resolved. */
+interface Planned {
+  path: string;
+  size: number;
+  bytes?: Uint8Array;
+  source?: string;
+  field: string;
+}
+
+function decodeInline(path: string, content: unknown, encoding: unknown): Uint8Array {
+  if (typeof content !== "string") throw invalid(`${path}: content must be a string`);
+  if (encoding === "base64") {
+    try {
+      return Uint8Array.from(atob(content.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+    } catch {
+      throw invalid(`${path}: content is not base64`);
+    }
+  }
+  if (encoding === "utf8") return new TextEncoder().encode(content);
+  throw invalid(`${path}: encoding must be utf8 or base64`);
+}
+
+/**
+ * A bundle's files, checked as the commit checks them, before anything is
+ * sent. Host files are resolved and sized first, and read only once the
+ * count and sizes are known to fit.
+ */
+async function bundleFiles(args: Args, host: HostLoader): Promise<DecodedFile[]> {
+  const files = args.files ?? [];
+  const dir = args.source_dir ?? undefined;
+  if (!Array.isArray(files)) throw invalid("files must list the site's files");
+  if (files.length === 0 && dir === undefined) throw invalid("files must list the site's files, or source_dir name a directory of them");
   if (files.length > MAX_BUNDLE_FILES) throw invalid(`${files.length} files; a bundle can have at most ${MAX_BUNDLE_FILES}`);
+  let settings: HostFiles | undefined;
+  const hostFiles = async () => (settings ??= await host());
+
+  const planned: Planned[] = [];
+  for (const [i, file] of files.entries()) {
+    if (typeof file !== "object" || file === null) throw invalid(`files[${i}] must be an object`);
+    const { path, content, encoding } = file as Args;
+    const source_path = (file as Args).source_path ?? undefined;
+    if (typeof path !== "string" || normalizePath(path) === null) throw invalid(`files[${i}].path cannot be published: ${String(path)}`);
+    if (source_path === undefined) {
+      const bytes = decodeInline(path, content, encoding ?? "utf8");
+      planned.push({ path, size: bytes.byteLength, bytes, field: path });
+      continue;
+    }
+    if (content != null || encoding != null) throw invalid(`${path}: give content or source_path, not both`);
+    const field = `files[${i}].source_path`;
+    const source = await fromHost(resolveSource(await hostFiles(), source_path, field));
+    planned.push({ path, size: await fromHost(regularFileSize(source, field)), source, field });
+  }
+  if (dir !== undefined) {
+    const root = await fromHost(resolveSource(await hostFiles(), dir, "source_dir"));
+    for (const found of await fromHost(walkSource(root, "source_dir"))) {
+      const field = `source_dir ${found.path}`;
+      if (normalizePath(found.path) === null) throw new ToolError(REFUSED, `${field}: the name cannot be published`);
+      planned.push({ path: found.path, size: await fromHost(regularFileSize(found.source, field)), source: found.source, field });
+    }
+  }
+
+  if (planned.length > MAX_BUNDLE_FILES) throw invalid(`${planned.length} files; a bundle can have at most ${MAX_BUNDLE_FILES}`);
   const seen = new Set<string>();
   let total = 0;
-  const out = files.map((file, i): DecodedFile => {
-    if (typeof file !== "object" || file === null) throw invalid(`files[${i}] must be an object`);
-    const { path, content, encoding = "utf8" } = file as Args;
-    if (typeof path !== "string" || normalizePath(path) === null) throw invalid(`files[${i}].path cannot be published: ${String(path)}`);
-    if (seen.has(path)) throw invalid(`${path} is listed twice`);
-    seen.add(path);
-    if (typeof content !== "string") throw invalid(`${path}: content must be a string`);
-    let bytes: Uint8Array;
-    if (encoding === "base64") {
-      try {
-        bytes = Uint8Array.from(atob(content.replace(/\s+/g, "")), (c) => c.charCodeAt(0));
-      } catch {
-        throw invalid(`${path}: content is not base64`);
-      }
-    } else if (encoding === "utf8") {
-      bytes = new TextEncoder().encode(content);
-    } else {
-      throw invalid(`${path}: encoding must be utf8 or base64`);
-    }
-    if (bytes.byteLength > MAX_FILE_BYTES) throw invalid(`${path} is larger than ${MAX_FILE_BYTES} bytes`);
-    total += bytes.byteLength;
-    return { path, bytes };
-  });
+  for (const f of planned) {
+    if (seen.has(f.path)) throw invalid(`${f.path} is listed twice`);
+    seen.add(f.path);
+    if (f.size > MAX_FILE_BYTES) throw invalid(`${f.path} is larger than ${MAX_FILE_BYTES} bytes`);
+    total += f.size;
+  }
   if (!seen.has("index.html")) throw invalid("a bundle needs index.html at its root");
+  if (total > MAX_BUNDLE_BYTES) throw invalid(`${total} bytes; a bundle can be at most ${MAX_BUNDLE_BYTES}`);
+
+  const out: DecodedFile[] = [];
+  total = 0;
+  for (const f of planned) {
+    const bytes = f.bytes ?? (await fromHost(readSource(f.source!, MAX_FILE_BYTES, f.field)));
+    total += bytes.byteLength;
+    out.push({ path: f.path, bytes, sha256: await sha256Hex(bytes), ...(f.source ? { source: f.source } : {}) });
+  }
+  // A host file may have grown between its size and its read.
   if (total > MAX_BUNDLE_BYTES) throw invalid(`${total} bytes; a bundle can be at most ${MAX_BUNDLE_BYTES}`);
   return out;
 }
 
-function pasteContent(args: Args): string {
-  const content = args.content;
-  if (typeof content !== "string") throw invalid("content must be a string");
-  if (new TextEncoder().encode(content).byteLength > MAX_PASTE_BYTES) throw invalid(`a paste can be at most ${MAX_PASTE_BYTES} bytes`);
-  return content;
+interface Paste {
+  content: string;
+  type: string | undefined;
+  bytes: number;
+  sha256?: string;
+  source?: string;
 }
+
+async function pasteContent(args: Args, host: HostLoader): Promise<Paste> {
+  const { content } = args;
+  const source_path = args.source_path ?? undefined;
+  const type = optionalString(args, "content_type") || undefined;
+  if (source_path !== undefined) {
+    if (content != null) throw invalid("give content or source_path, not both");
+    const source = await fromHost(resolveSource(await host(), source_path, "source_path"));
+    const bytes = await fromHost(readSource(source, MAX_PASTE_BYTES, "source_path"));
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw new ToolError(REFUSED, `source_path: ${source} is not UTF-8 text`);
+    }
+    const markdown = /\.(md|markdown)$/i.test(source) ? "text/markdown" : undefined;
+    return { content: text, type: type ?? markdown, bytes: bytes.byteLength, sha256: await sha256Hex(bytes), source };
+  }
+  if (typeof content !== "string") throw invalid("content must be a string");
+  const bytes = new TextEncoder().encode(content).byteLength;
+  if (bytes > MAX_PASTE_BYTES) throw invalid(`a paste can be at most ${MAX_PASTE_BYTES} bytes`);
+  return { content, type, bytes };
+}
+
+/**
+ * What the card binds the host files to: one digest over each one's served
+ * path, source, size and SHA-256, so the preview token stays small whatever
+ * the count. null when nothing was read from the host.
+ */
+async function sourcesDigest(files: { path: string; source?: string; sha256?: string; bytes: number }[]): Promise<string | null> {
+  const read = files.filter((f) => f.source !== undefined);
+  if (read.length === 0) return null;
+  return sha256Hex(canonical(read.map((f) => ({ path: f.path, sha256: f.sha256!, size: f.bytes, source: f.source! }))));
+}
+
+const bundleSources = (files: DecodedFile[]) => sourcesDigest(files.map((f) => ({ ...f, bytes: f.bytes.byteLength })));
+const pasteSources = (paste: Paste) => sourcesDigest([{ path: "", source: paste.source, sha256: paste.sha256, bytes: paste.bytes }]);
 
 function linkTarget(args: Args): string {
   const url = requiredString(args, "url");
@@ -285,15 +408,31 @@ async function current(client: ShareClient, slug: string): Promise<Item | null> 
   }
 }
 
-/** What an approved call is applied against: the item as the preview saw it. */
-const tokenOf = (slug: string, item: Item | null): string =>
-  canonical(item ? { slug, updated_at: item.updated_at, version: item.version } : { slug, absent: true });
+/**
+ * What an approved call is applied against: the item as the preview saw it,
+ * and the digest of the host files it showed. null when there is neither: a
+ * new item at a random slug, written wholly in the call.
+ */
+function tokenOf(slug: string | undefined, item: Item | null, sources: string | null = null): string | null {
+  const bound = sources === null ? {} : { sources };
+  if (!slug) return sources === null ? null : canonical(bound);
+  return canonical(item ? { slug, updated_at: item.updated_at, version: item.version, ...bound } : { slug, absent: true, ...bound });
+}
 
-/** The token a write would be checked against, or null when it creates at a random slug. */
-async function stateToken(client: ShareClient, name: string, args: Args): Promise<string | null> {
+/** The token a write would be checked against now. */
+async function stateToken(client: ShareClient, args: Args, sources: string | null): Promise<string | null> {
   const slug = optionalString(args, "slug");
-  if (!slug) return null;
-  return tokenOf(slug, await current(client, slug));
+  return tokenOf(slug || undefined, slug ? await current(client, slug) : null, sources);
+}
+
+/** The host-file digest a token carries, if it carries one. */
+function sourcesIn(token: string): string | null {
+  try {
+    const parsed = JSON.parse(token) as { sources?: unknown };
+    return typeof parsed.sources === "string" ? parsed.sources : null;
+  } catch {
+    return null;
+  }
 }
 
 const size = (bytes: number): string =>
@@ -329,36 +468,62 @@ export interface Preview {
 }
 
 /** Where it would land, and what it would overwrite. */
-async function target(client: ShareClient, kind: string, args: Args): Promise<{ where: string; lines: string[]; token: string | null }> {
+async function target(
+  client: ShareClient,
+  kind: string,
+  args: Args,
+  sources: string | null = null,
+): Promise<{ where: string; lines: string[]; token: string | null }> {
   const slug = optionalString(args, "slug");
-  if (!slug) return { where: `a new ${kind} at a random slug`, lines: [], token: null };
+  if (!slug) return { where: `a new ${kind} at a random slug`, lines: [], token: tokenOf(undefined, null, sources) };
   const existing = await current(client, slug);
   if (existing && !optionalBool(args, "replace")) {
     throw new ToolError(REFUSED, `${slug} is taken by a ${existing.kind} (${existing.url}); call again with replace to overwrite it`);
   }
-  if (!existing) return { where: `${kind} ${slug}`, lines: [], token: tokenOf(slug, null) };
+  if (!existing) return { where: `${kind} ${slug}`, lines: [], token: tokenOf(slug, null, sources) };
   return {
     where: `${kind} ${slug}, replacing a ${existing.kind}`,
     lines: [
       `**Replaces** the ${existing.kind} at ${existing.url}${existing.title ? ` ("${existing.title}")` : ""}, published ${when(existing.created_at)}. Its content is deleted.`,
     ],
-    token: tokenOf(slug, existing),
+    token: tokenOf(slug, existing, sources),
   };
 }
+
+/** A table cell's code span: a pipe would end the cell, a backtick the span. */
+const cell = (text: string): string => {
+  const escaped = text.replace(/\|/g, "\\|");
+  return escaped.includes("`") ? `\`\` ${escaped} \`\`` : `\`${escaped}\``;
+};
+
+const FROM_HOST_LINE =
+  "Files with a source are read from the node's host. The approved call reads them again and publishes nothing unless each still has the SHA-256 shown here.";
 
 const PUBLIC = "Anyone with the link can open it, without signing in.";
 
 /** `tracon/preview` for a write: what would be published, changed or removed. A pure read. */
-export async function preview(client: ShareClient, name: string, args: Args): Promise<Preview> {
+export async function preview(client: ShareClient, name: string, args: Args, host: HostLoader = NO_HOST_FILES): Promise<Preview> {
   switch (name) {
     case "publish_bundle": {
-      const files = bundleFiles(args);
+      const files = await bundleFiles(args, host);
       common(args);
       const sandbox = optionalBool(args, "sandbox") ?? true;
       const total = files.reduce((n, f) => n + f.bytes.byteLength, 0);
-      const { where, lines, token } = await target(client, "bundle", args);
+      const sources = await bundleSources(files);
+      const { where, lines, token } = await target(client, "bundle", args, sources);
       const index = new TextDecoder().decode(files.find((f) => f.path === "index.html")!.bytes);
-      const rows = files.map((f) => `| \`${f.path}\` | ${size(f.bytes.byteLength)} |`);
+      const table =
+        sources === null
+          ? ["| File | Size |", "|---|---|", ...files.map((f) => `| ${cell(f.path)} | ${size(f.bytes.byteLength)} |`)]
+          : [
+              FROM_HOST_LINE,
+              "",
+              "| File | Source | Size | SHA-256 |",
+              "|---|---|---|---|",
+              ...files.map(
+                (f) => `| ${cell(f.path)} | ${f.source ? cell(f.source) : "in the call"} | ${f.bytes.byteLength} B | ${cell(f.sha256)} |`,
+              ),
+            ];
       return {
         previewable: true,
         summary: `publish ${where}: ${files.length} file(s), ${size(total)}`,
@@ -371,9 +536,7 @@ export async function preview(client: ShareClient, name: string, args: Args): Pr
             ? "Sandboxed: its scripts run without cookies, storage or same-origin requests."
             : "**Not sandboxed**: its scripts run with the content host's own origin.",
           "",
-          "| File | Size |",
-          "|---|---|",
-          ...rows,
+          ...table,
           "",
           "`index.html`:",
           "",
@@ -385,14 +548,20 @@ export async function preview(client: ShareClient, name: string, args: Args): Pr
       };
     }
     case "publish_paste": {
-      const content = pasteContent(args);
+      const paste = await pasteContent(args, host);
       common(args);
-      const type = optionalString(args, "content_type") || "text/plain";
-      const { where, lines, token } = await target(client, "paste", args);
+      const type = paste.type || "text/plain";
+      const sources = await pasteSources(paste);
+      const { where, lines, token } = await target(client, "paste", args, sources);
+      const from = paste.source
+        ? [`Read from ${cell(paste.source)} on the node's host: ${paste.bytes} B, SHA-256 ${cell(paste.sha256!)}.`, "The approved call reads it again and publishes nothing unless it still has this SHA-256."]
+        : [];
       return {
         previewable: true,
-        summary: `publish ${where}: ${size(new TextEncoder().encode(content).byteLength)} of ${type}`,
-        body: [`Publishes this text at a public URL. ${PUBLIC}`, ...lines, expiresLine(args), "", fenced(excerpt(content, 80, 8000))].join("\n"),
+        summary: `publish ${where}: ${size(paste.bytes)} of ${type}`,
+        body: [`Publishes this text at a public URL. ${PUBLIC}`, ...lines, ...from, expiresLine(args), "", fenced(excerpt(paste.content, 80, 8000))].join(
+          "\n",
+        ),
         token,
       };
     }
@@ -482,11 +651,33 @@ const shown = (item: Item) => ({
  * approved, when there was one: a write is applied only while the item it
  * names is as the card showed it.
  */
-export async function call(client: ShareClient, name: string, args: Args, previewToken?: string): Promise<unknown> {
-  if (WRITES.has(name) && previewToken !== undefined && (await stateToken(client, name, args)) !== previewToken) {
-    throw new ToolError(STALE, "the item has changed since the card was shown; nothing was written. Call again for a fresh card.", {
-      stale: true,
-    });
+export async function call(
+  client: ShareClient,
+  name: string,
+  args: Args,
+  previewToken?: string,
+  host: HostLoader = NO_HOST_FILES,
+): Promise<unknown> {
+  // A publish's content is read before the check, and what is checked is
+  // what is sent: a host file is read once, here, and its bytes are both
+  // hashed against the card and uploaded.
+  let files: DecodedFile[] | undefined;
+  let paste: Paste | undefined;
+  let sources: string | null = null;
+  if (name === "publish_bundle") sources = await bundleSources((files = await bundleFiles(args, host)));
+  if (name === "publish_paste") sources = await pasteSources((paste = await pasteContent(args, host)));
+  if (sources !== null && previewToken === undefined) {
+    throw new ToolError(
+      REFUSED,
+      "files named by path are published only from a card that previewed their digests, and this approval carries no preview; nothing was published.",
+    );
+  }
+  if (WRITES.has(name) && previewToken !== undefined && (await stateToken(client, args, sources)) !== previewToken) {
+    const message =
+      sources !== null && sourcesIn(previewToken) !== sources
+        ? "a file named by path is not what the card showed (its digest, size or the set of files differs); nothing was published. Call again for a fresh card."
+        : "the item has changed since the card was shown; nothing was written. Call again for a fresh card.";
+    throw new ToolError(STALE, message, { stale: true });
   }
   switch (name) {
     case "list": {
@@ -502,13 +693,12 @@ export async function call(client: ShareClient, name: string, args: Args, previe
     case "show":
       return shown(await client.get(requiredString(args, "slug")));
     case "publish_bundle": {
-      const files: BundleFile[] = bundleFiles(args).map((f) => ({ path: f.path, body: f.bytes }));
+      const upload: BundleFile[] = files!.map((f) => ({ path: f.path, body: f.bytes }));
       const sandbox = optionalBool(args, "sandbox");
-      return shown(await client.publishBundle(files, { ...common(args), ...(sandbox === undefined ? {} : { sandbox }) }));
+      return shown(await client.publishBundle(upload, { ...common(args), ...(sandbox === undefined ? {} : { sandbox }) }));
     }
     case "publish_paste": {
-      const content = pasteContent(args);
-      const type = optionalString(args, "content_type");
+      const { content, type } = paste!;
       return shown(await client.createPaste({ ...common(args), content, ...(type ? { content_type: type } : {}) }));
     }
     case "publish_link":

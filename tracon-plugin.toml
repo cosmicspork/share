@@ -50,14 +50,14 @@ slug = { type = "string", description = "The item's slug: the path after the pub
 name = "publish_bundle"
 hint = "write"
 consequential = true
-description = "Publish a static site (HTML, CSS, JS, images) at a public URL anyone with the link can open, outside Tracon. Use it when a page or report has to be reachable by people or tools that cannot see this session. Give every file's content: index.html at the root is the page served at the URL. Text files as written; binary files (images, fonts) base64-encoded with encoding base64. At most 256 files and 20 MiB. Pages are sandboxed unless sandbox is false: scripts run, but with no cookies, storage or same-origin requests. Runs only once the operator approves this call on a card showing what it publishes."
+description = "Publish a static site (HTML, CSS, JS, images) at a public URL anyone with the link can open, outside Tracon. Use it when a page or report has to be reachable by people or tools that cannot see this session. Give every file: index.html at the root is the page served at the URL. Write a file's content in the call (text as written; binary files such as images and fonts base64-encoded with encoding base64), or name it by source_path, or give source_dir to publish a whole directory. A path is a file on the host the Tracon node runs on, not in your sandbox, and is read only under the directories the operator lists in share's publish_roots setting (off unless set). The card shows each such file's size and SHA-256, and the approved call publishes it only if it still has that digest; if anything changed, nothing is published and you call again for a fresh card. At most 256 files and 20 MiB. Pages are sandboxed unless sandbox is false: scripts run, but with no cookies, storage or same-origin requests. Runs only once the operator approves this call on a card showing what it publishes."
 
 [tool.input_schema]
 type = "object"
-required = ["files"]
 
 [tool.input_schema.properties]
-files = { type = "array", description = "Every file of the site, one of them index.html at the root.", items = { type = "object", properties = { path = { type = "string", description = "Path inside the site, forward slashes, e.g. index.html or css/app.css." }, content = { type = "string", description = "The file's content: as written, or base64 with encoding base64." }, encoding = { type = "string", enum = ["utf8", "base64"], description = "How content is written; utf8 unless you say." } }, required = ["path", "content"] } }
+files = { type = "array", description = "Files of the site, each with content or a source_path. With source_dir, files beside it, at paths it does not hold.", items = { type = "object", properties = { path = { type = "string", description = "Path inside the site, forward slashes, e.g. index.html or css/app.css." }, content = { type = "string", description = "The file's content: as written, or base64 with encoding base64." }, encoding = { type = "string", enum = ["utf8", "base64"], description = "How content is written; utf8 unless you say." }, source_path = { type = "string", description = "In place of content: the absolute path of a regular file on the node's host, under a publish root." } }, required = ["path"] } }
+source_dir = { type = "string", description = "The absolute path of a directory on the node's host, under a publish root, published as the site: every regular file under it at its path relative to it, skipping dotfiles and symlinks. It needs index.html at its top." }
 slug = { type = "string", description = "The slug to publish at: 1-63 lowercase letters, digits or dashes, starting with a letter or digit. Leave it out for a random one." }
 title = { type = "string", description = "A title, shown in the operator's library. At most 200 characters." }
 expires = { type = "string", description = "When it stops being served: a duration (\"36h\", \"7d\", \"2w\") or an ISO 8601 time. Leave it out to keep it until deleted." }
@@ -68,15 +68,15 @@ replace = { type = "boolean", description = "Overwrite the item already at slug,
 name = "publish_paste"
 hint = "write"
 consequential = true
-description = "Publish text or Markdown at a public URL anyone with the link can read, outside Tracon; /raw beside it serves it as plain text. At most 1 MiB. Runs only once the operator approves this call on a card showing what it publishes."
+description = "Publish text or Markdown at a public URL anyone with the link can read, outside Tracon; /raw beside it serves it as plain text. Give the text as content, or name a UTF-8 text file by source_path. A path is a file on the host the Tracon node runs on, not in your sandbox, and is read only under the directories the operator lists in share's publish_roots setting (off unless set). The card shows each such file's size and SHA-256, and the approved call publishes it only if it still has that digest; if anything changed, nothing is published and you call again for a fresh card. At most 1 MiB. Runs only once the operator approves this call on a card showing what it publishes."
 
 [tool.input_schema]
 type = "object"
-required = ["content"]
 
 [tool.input_schema.properties]
 content = { type = "string", description = "The text." }
-content_type = { type = "string", description = "A text/* media type: text/markdown renders as Markdown; text/plain unless you say." }
+source_path = { type = "string", description = "In place of content: the absolute path of a text file on the node's host, under a publish root." }
+content_type = { type = "string", description = "A text/* media type: text/markdown renders as Markdown; text/plain unless you say, or text/markdown for a source_path ending .md." }
 slug = { type = "string", description = "The slug to publish at: 1-63 lowercase letters, digits or dashes, starting with a letter or digit. Leave it out for a random one." }
 title = { type = "string", description = "A title, shown in the operator's library. At most 200 characters." }
 expires = { type = "string", description = "When it stops being served: a duration (\"36h\", \"7d\", \"2w\") or an ISO 8601 time. Leave it out to keep it until deleted." }

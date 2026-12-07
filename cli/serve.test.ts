@@ -1,7 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { callArgumentsSha256, canonical, pageArgumentsSha256, sha256Hex, signingBytes, Verifier } from "./contract";
 import { handler, PLUGIN } from "./serve";
-import { TOOLS } from "./tools";
+import { loadHostFiles } from "./sources";
+import { type HostLoader, TOOLS } from "./tools";
 
 // A node, as far as the plugin can tell: a key that signs contexts.
 const TOKEN = "a-plugin-token";
@@ -35,15 +39,19 @@ async function signed(method: string, path: string, body: string | Uint8Array = 
 }
 
 /** A plugin process and the admin host behind it, which records what it was asked. */
-async function plugin(answer: (url: string, init: RequestInit) => Response = () => Response.json({ items: [] })) {
+async function plugin(answer: (url: string, init: RequestInit) => Response = () => Response.json({ items: [] }), host?: HostLoader) {
   const asked: { url: string; init: RequestInit }[] = [];
-  const handle = handler(await Verifier.fromToken(PLUGIN, TOKEN, NODE_KEY), {
-    adminUrl: "https://admin.example",
-    fetch: async (url, init = {}) => {
-      asked.push({ url, init });
-      return answer(url, init);
+  const handle = handler(
+    await Verifier.fromToken(PLUGIN, TOKEN, NODE_KEY),
+    {
+      adminUrl: "https://admin.example",
+      fetch: async (url, init = {}) => {
+        asked.push({ url, init });
+        return answer(url, init);
+      },
     },
-  });
+    host,
+  );
   const page = async (method: string, path: string, body?: string, context?: string, headers: Record<string, string> = {}) =>
     handle(
       new Request(`http://localhost${path}`, {
@@ -216,6 +224,7 @@ function admin(existing: Record<string, unknown> | null) {
     if (method === "POST" && pathname === "/api/bundles") return Response.json({ slug: "report", version: "v2", upload_url: "", commit_url: "" }, { status: 201 });
     if (method === "PUT") return new Response(null, { status: 204 });
     if (method === "POST" && pathname.endsWith("/commit")) return Response.json({ ...ITEM, version: "v2" }, { status: 201 });
+    if (method === "POST" && pathname === "/api/pastes") return Response.json({ ...ITEM, kind: "paste", content_type: "text/markdown" }, { status: 201 });
     if (method === "DELETE") return new Response(null, { status: 204 });
     return Response.json({ error: { code: "not_found", message: "not found" } }, { status: 404 });
   };
@@ -320,5 +329,150 @@ describe("an agent's tool call", () => {
     expect(bad.result?.isError).toBe(true);
     expect(bad.result?.content?.[0]?.text).toBe("content must be a string");
     expect(asked).toHaveLength(0);
+  });
+});
+
+// The node's host, as far as share can see it: a channel data directory whose
+// plugin.toml lists one publish root, a site under the root, and a file outside.
+const host = realpathSync(mkdtempSync(join(tmpdir(), "share-serve-")));
+afterAll(() => rmSync(host, { recursive: true, force: true }));
+const DATA = join(host, "data");
+const ROOT = join(host, "root");
+const SITE = join(ROOT, "mockup");
+mkdirSync(DATA);
+mkdirSync(join(SITE, "fonts"), { recursive: true });
+writeFileSync(join(DATA, "plugin.toml"), `publish_roots = ["${ROOT}"]\n`);
+writeFileSync(join(SITE, "index.html"), "<h1>Mockup</h1>");
+writeFileSync(join(SITE, "fonts", "a.woff2"), new Uint8Array([0, 1, 2, 255]));
+writeFileSync(join(ROOT, "notes.md"), "# Notes\n");
+writeFileSync(join(host, "secret.txt"), "outside");
+const onHost: HostLoader = () => loadHostFiles(DATA);
+const sha = (text: string | Uint8Array) => sha256Hex(typeof text === "string" ? new TextEncoder().encode(text) : text);
+const sent = (asked: { url: string; init: RequestInit }[]) => asked.map((a) => `${a.init.method ?? "GET"} ${new URL(a.url).pathname}`);
+
+describe("files named by path on the node's host", () => {
+  test("are refused while publish_roots is unset, naming the setting, and nothing is read or sent", async () => {
+    const empty = mkdtempSync(join(host, "data-"));
+    for (const loader of [undefined, () => loadHostFiles(empty)]) {
+      const { asked, handle } = await plugin(admin(null), loader);
+      const args = { slug: "report", source_dir: SITE };
+      const shown = await tool(handle, "tracon/preview", "publish_bundle", args);
+      expect(shown.error?.code).toBe(-32003);
+      expect(shown.error?.message).toContain("publish_roots");
+      const ran = await tool(handle, "tools/call", "publish_bundle", args, { approval_id: "ap1", preview_token: "{}" });
+      expect(ran.result?.isError).toBe(true);
+      expect(ran.result?.content?.[0]?.text).toContain("publish_roots");
+      expect(asked).toHaveLength(0);
+    }
+  });
+
+  test("are refused outside the roots", async () => {
+    const { asked, handle } = await plugin(admin(null), onHost);
+    for (const path of [join(host, "secret.txt"), join(ROOT, "..", "secret.txt")]) {
+      const out = await tool(handle, "tracon/preview", "publish_bundle", { files: [{ path: "index.html", source_path: path }] });
+      expect(out.error?.code, path).toBe(-32003);
+      expect(out.error?.message, path).toContain("outside the directories");
+    }
+    expect(asked).toHaveLength(0);
+  });
+
+  test("preview as each file's source, size and SHA-256, bound into the token", async () => {
+    const { asked, handle } = await plugin(admin(null), onHost);
+    const args = { slug: "report", source_dir: SITE, files: [{ path: "notes.md", source_path: join(ROOT, "notes.md") }] };
+    const out = await tool(handle, "tracon/preview", "publish_bundle", args);
+    expect(out.error).toBeUndefined();
+    expect(out.result?.summary).toBe("publish bundle report: 3 file(s), 27 B");
+    const body = out.result!.body!;
+    expect(body).toContain("| File | Source | Size | SHA-256 |");
+    expect(body).toContain(`| \`fonts/a.woff2\` | \`${join(SITE, "fonts", "a.woff2")}\` | 4 B | \`${await sha(new Uint8Array([0, 1, 2, 255]))}\` |`);
+    expect(body).toContain(`| \`index.html\` | \`${join(SITE, "index.html")}\` | 15 B | \`${await sha("<h1>Mockup</h1>")}\` |`);
+    expect(body).toContain("<h1>Mockup</h1>");
+    const token = JSON.parse(out.result!.token!);
+    expect(token).toMatchObject({ slug: "report", absent: true });
+    expect(token.sources).toMatch(/^[0-9a-f]{64}$/);
+    expect(sent(asked)).toEqual(["GET /api/items/report"]);
+
+    // At a random slug the token still binds the files.
+    const random = await tool(handle, "tracon/preview", "publish_bundle", { source_dir: SITE });
+    expect(Object.keys(JSON.parse(random.result!.token!))).toEqual(["sources"]);
+  });
+
+  test("publish, once approved, the bytes the card showed", async () => {
+    const { asked, handle } = await plugin(admin(null), onHost);
+    const args = { slug: "report", source_dir: SITE };
+    const { result } = await tool(handle, "tracon/preview", "publish_bundle", args);
+    const out = await tool(handle, "tools/call", "publish_bundle", args, { approval_id: "ap1", preview_token: result!.token });
+    expect(out.result?.isError).toBeUndefined();
+    expect(sent(asked).filter((s) => !s.startsWith("GET")).sort()).toEqual([
+      "POST /api/bundles",
+      "POST /api/bundles/report/v2/commit",
+      "PUT /api/bundles/report/v2/files/fonts/a.woff2",
+      "PUT /api/bundles/report/v2/files/index.html",
+    ]);
+    const font = asked.find((a) => a.url.endsWith("a.woff2"))!.init.body as Uint8Array;
+    expect([...font]).toEqual([0, 1, 2, 255]);
+  });
+
+  test("publish nothing, and say stale, when a file changed after the card", async () => {
+    const dir = join(ROOT, "changing");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "index.html"), "v1");
+    const { asked, handle } = await plugin(admin(null), onHost);
+    const args = { slug: "report", source_dir: dir };
+    const { result } = await tool(handle, "tracon/preview", "publish_bundle", args);
+    for (const change of [() => writeFileSync(join(dir, "index.html"), "v2"), () => writeFileSync(join(dir, "added.css"), "")]) {
+      change();
+      const out = await tool(handle, "tools/call", "publish_bundle", args, { approval_id: "ap1", preview_token: result!.token });
+      expect(out.error?.code).toBe(-32002);
+      expect(out.error?.data).toEqual({ stale: true });
+      expect(out.error?.message).toContain("not what the card showed");
+    }
+    expect(sent(asked).every((s) => s.startsWith("GET"))).toBe(true);
+  });
+
+  test("publish nothing when the approval carries no preview to check them against", async () => {
+    const { asked, handle } = await plugin(admin(null), onHost);
+    const out = await tool(handle, "tools/call", "publish_bundle", { source_dir: SITE }, { approval_id: "ap1" });
+    expect(out.result?.isError).toBe(true);
+    expect(out.result?.content?.[0]?.text).toContain("previewed their digests");
+    expect(asked).toHaveLength(0);
+  });
+
+  test("are held to a bundle's limits before they are read", async () => {
+    const big = join(ROOT, "big");
+    mkdirSync(big);
+    writeFileSync(join(big, "index.html"), "");
+    truncateSync(join(big, "index.html"), 17 * 1024 * 1024);
+    for (const name of ["a.bin", "b.bin"]) {
+      writeFileSync(join(big, name), "");
+      truncateSync(join(big, name), 11 * 1024 * 1024);
+    }
+    const { handle } = await plugin(admin(null), onHost);
+    const tooLarge = await tool(handle, "tracon/preview", "publish_bundle", { files: [{ path: "index.html", source_path: join(big, "index.html") }] });
+    expect(tooLarge.error?.message).toContain("larger than");
+    const files = [{ path: "index.html", content: "x" }, ...["a.bin", "b.bin"].map((n) => ({ path: n, source_path: join(big, n) }))];
+    const tooMuch = await tool(handle, "tracon/preview", "publish_bundle", { files });
+    expect(tooMuch.error?.message).toContain("a bundle can be at most");
+    const both = await tool(handle, "tracon/preview", "publish_bundle", { files: [{ path: "index.html", content: "x", source_path: join(SITE, "index.html") }] });
+    expect(both.error?.message).toContain("not both");
+    const twice = await tool(handle, "tracon/preview", "publish_bundle", { source_dir: SITE, files: [{ path: "index.html", content: "x" }] });
+    expect(twice.error?.message).toContain("listed twice");
+  });
+
+  test("publish a paste from a text file, as Markdown when it ends .md", async () => {
+    const { asked, handle } = await plugin(admin(null), onHost);
+    const args = { slug: "notes", source_path: join(ROOT, "notes.md") };
+    const { result } = await tool(handle, "tracon/preview", "publish_paste", args);
+    expect(result?.summary).toBe("publish paste notes: 8 B of text/markdown");
+    expect(result?.body).toContain(await sha("# Notes\n"));
+    expect(result?.body).toContain("# Notes");
+    const out = await tool(handle, "tools/call", "publish_paste", args, { approval_id: "ap1", preview_token: result!.token });
+    expect(out.result?.isError).toBeUndefined();
+    const post = asked.find((a) => a.init.method === "POST")!;
+    expect(JSON.parse(post.init.body as string)).toMatchObject({ slug: "notes", content: "# Notes\n", content_type: "text/markdown" });
+
+    writeFileSync(join(ROOT, "binary.txt"), new Uint8Array([0xff, 0xfe, 0x00]));
+    const binary = await tool(handle, "tracon/preview", "publish_paste", { source_path: join(ROOT, "binary.txt") });
+    expect(binary.error?.message).toContain("not UTF-8");
   });
 });
