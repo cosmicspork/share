@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/cosmicspork/share/compare/v1.2.2...v1.3.0) (2026-12-07)
+
+
+### Features
+
+* **plugin:** publish files from paths on the node's host ([#18](https://github.com/cosmicspork/share/issues/18)) ([272c984](https://github.com/cosmicspork/share/commit/272c984c39faa5752339821a37dcbc8a7a600b23))
+
 ## [1.2.2](https://github.com/cosmicspork/share/compare/v1.2.1...v1.2.2) (2026-12-05)
 
 
