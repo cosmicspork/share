@@ -15,7 +15,8 @@ import { MAX_FILE_BYTES } from "../src/shared/limits";
 import { ShareClient, ShareError } from "./client";
 import { DEFAULT_ADMIN_URL } from "./config";
 import { callArgumentsSha256, type Context, ContextError, pageArgumentsSha256, Verifier } from "./contract";
-import { call, preview, TOOLS, ToolError, WRITES } from "./tools";
+import { loadHostFiles } from "./sources";
+import { call, type HostLoader, NO_HOST_FILES, preview, TOOLS, ToolError, WRITES } from "./tools";
 
 export const PLUGIN = "share";
 /** The tool name a node signs a page request under. */
@@ -65,7 +66,7 @@ function lentClient(lent: Context["credentials"] | undefined, upstream: Upstream
 }
 
 /** The MCP side: the tools, their previews, and calls the node signed. */
-async function mcp(message: Message, verifier: Verifier, upstream: Upstream): Promise<Response> {
+async function mcp(message: Message, verifier: Verifier, upstream: Upstream, host: HostLoader): Promise<Response> {
   // A notification has no id and gets no answer.
   if (message.id === undefined || message.id === null) return new Response(null, { status: 202 });
   const answer = (result: unknown) => json({ jsonrpc: "2.0", id: message.id, result });
@@ -106,9 +107,9 @@ async function mcp(message: Message, verifier: Verifier, upstream: Upstream): Pr
       try {
         if (asPreview) {
           if (!WRITES.has(name)) return answer({ previewable: false, summary: `${name} on share`, body: "A read: it changes nothing.", token: null });
-          return answer(await preview(client, name, args as Record<string, unknown>));
+          return answer(await preview(client, name, args as Record<string, unknown>, host));
         }
-        const out = await call(client, name, args as Record<string, unknown>, ctx.preview_token);
+        const out = await call(client, name, args as Record<string, unknown>, ctx.preview_token, host);
         return answer({ content: [{ type: "text", text: JSON.stringify(out, null, 2) }] });
       } catch (e) {
         if (e instanceof ToolError) {
@@ -145,8 +146,12 @@ export interface Upstream {
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
-/** The request handler, apart from the socket, so tests can call it. */
-export function handler(verifier: Verifier, upstream: Upstream): (req: Request) => Promise<Response> {
+/**
+ * The request handler, apart from the socket, so tests can call it. `host`
+ * reads the operator's settings for files on this host, which are off unless
+ * the channel's plugin.toml sets publish_roots.
+ */
+export function handler(verifier: Verifier, upstream: Upstream, host: HostLoader = NO_HOST_FILES): (req: Request) => Promise<Response> {
   return async (req) => {
     const url = new URL(req.url);
     if (url.pathname === "/" || url.pathname === "/mcp") {
@@ -157,7 +162,7 @@ export function handler(verifier: Verifier, upstream: Upstream): (req: Request) 
       } catch {
         return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "not JSON" } }, 400);
       }
-      return mcp(message, verifier, upstream);
+      return mcp(message, verifier, upstream, host);
     }
     if (!url.pathname.startsWith("/api/")) return refuse(404, "not_found", "not found");
 
@@ -224,7 +229,7 @@ export function handler(verifier: Verifier, upstream: Upstream): (req: Request) 
 export async function serve(argv: string[]): Promise<void> {
   const { values } = parseArgs({ args: argv, options: { socket: { type: "string" }, data: { type: "string" } } });
   const { TRACON_PLUGIN_TOKEN: token, TRACON_NODE_KEY: nodeKey, TRACON_CONTRACT: contract } = process.env;
-  if (!values.socket || !token || !nodeKey) {
+  if (!values.socket || !values.data || !token || !nodeKey) {
     console.error("share: serve runs under Tracon, which starts it as a plugin (see the README)");
     process.exit(2);
   }
@@ -233,6 +238,7 @@ export async function serve(argv: string[]): Promise<void> {
     process.exit(2);
   }
 
+  const data = values.data;
   try {
     unlinkSync(values.socket);
   } catch {
@@ -242,10 +248,12 @@ export async function serve(argv: string[]): Promise<void> {
     unix: values.socket,
     // The largest file a bundle may hold, and room for a request around it.
     maxRequestBodySize: MAX_FILE_BYTES + 64 * 1024,
-    fetch: handler(await Verifier.fromToken(PLUGIN, token, nodeKey), {
-      adminUrl: DEFAULT_ADMIN_URL,
-      fetch: (input, init) => fetch(input, init),
-    }),
+    fetch: handler(
+      await Verifier.fromToken(PLUGIN, token, nodeKey),
+      { adminUrl: DEFAULT_ADMIN_URL, fetch: (input, init) => fetch(input, init) },
+      // Read at each use, so the operator's change applies without a restart.
+      () => loadHostFiles(data),
+    ),
     error: (e) => {
       console.error(`request failed: ${e.message}`);
       return refuse(500, "internal", "share could not handle that request");

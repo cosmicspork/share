@@ -79,8 +79,8 @@ outside Tracon: a report or page as a public bundle, a paste, a short link.
 | Tool | What it does |
 | ---- | ------------ |
 | `share__list`, `share__show` | Read the library: kind, public URL, title, size, expiry. Answer at once. |
-| `share__publish_bundle` | Publish a static site from the files in the call (text as written, binary as base64), with `index.html` at the root. |
-| `share__publish_paste` | Publish text or Markdown. |
+| `share__publish_bundle` | Publish a static site, with `index.html` at the root, from files written in the call (text as written, binary as base64) or [read from the node's host](#publishing-files-from-the-nodes-host). |
+| `share__publish_paste` | Publish text or Markdown, written in the call or read from a file on the node's host. |
 | `share__publish_link` | Publish a short link to an `http(s)` URL. |
 | `share__update` | Change a title, expiry (`"never"` clears it) or a bundle's sandbox. |
 | `share__delete` | Delete an item. |
@@ -97,6 +97,39 @@ credential lent to it, as the page's requests are.
 
 The manifest declares each tool's `description` and `input_schema`, so the node
 lists the tools without starting share. That needs Tracon 0.69 or later.
+
+### Publishing files from the node's host
+
+Writing every file into a call does not scale past a few kilobytes: a mockup
+with embedded fonts is hundreds of kilobytes of base64 to retype. So
+`publish_bundle` also takes a file by path (`files[].source_path` in place of
+`content`) or a whole directory (`source_dir`, every regular file under it at
+its relative path, skipping dotfiles and symlinks as the CLI does), and
+`publish_paste` takes `source_path` in place of `content`.
+
+A path names a file on the machine `share serve` runs on, not in the caller's
+sandbox, and what it publishes is public. So it is off until the operator lists
+the directories it may read from, in the plugin's `plugin.toml` in the
+channel's data directory (`<state>/plugins/data/share/<channel>/plugin.toml`,
+read at each call, so no restart is needed):
+
+```toml
+publish_roots = ["/home/me/src", "/tmp/claude-1000"]
+```
+
+With none listed, or the file unreadable, a path is refused and the refusal
+names the setting. A path is accepted only once symlinks and `..` are resolved
+and it lies under a root; a symlink out of a root, a directory where a file is
+wanted, a FIFO or a device is refused, and a bundle's limits are checked
+against the files' sizes before any is read.
+
+The card lists each file read from the host with its source path, size and
+SHA-256, and the preview token carries one digest over them all. The approved
+call reads the files once more, checks that digest, and uploads exactly the
+bytes it checked; if a file changed, appeared or went away since the card was
+shown, nothing is published and the call fails as stale, so the agent asks
+again for a fresh card. A call that names a path but whose approval carries no
+preview token (a node that skipped the preview) is refused.
 
 ## CLI
 
@@ -280,7 +313,8 @@ spa/                the admin page (Svelte), with its own package.json
 src/shared/         slugs, paths, limits, storage and cleanup used by both
 migrations/         D1 schema
 cli/                the share CLI; client.ts is the reusable HTTP client,
-                    serve.ts and contract.ts the Tracon plugin's process
+                    serve.ts and contract.ts the Tracon plugin's process,
+                    tools.ts its tools, sources.ts files read from its host
 tracon-plugin.toml  the plugin's manifest
 test/               vitest suite
 ```
