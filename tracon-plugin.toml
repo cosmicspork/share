@@ -7,7 +7,7 @@
 # call waits on a card showing what it would publish, replace or delete.
 # cli/package.test.ts holds this file to what `share serve` answers.
 name = "share"
-version = "1.3.0"
+version = "1.3.1"
 contract = 1
 exec = ["bin/share", "serve"]
 egress = ["go-admin.joshbowen.net:443"]

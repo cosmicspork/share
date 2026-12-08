@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/cosmicspork/share/compare/v1.3.0...v1.3.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **plugin:** mark page and paste content as source for Tracon ([#20](https://github.com/cosmicspork/share/issues/20)) ([72078b0](https://github.com/cosmicspork/share/commit/72078b092c8a7ccbe24b6aefb415c3eb31d12921))
+
 ## [1.3.0](https://github.com/cosmicspork/share/compare/v1.2.2...v1.3.0) (2026-12-07)
 
 
