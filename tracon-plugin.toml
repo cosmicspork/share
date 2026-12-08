@@ -56,7 +56,7 @@ description = "Publish a static site (HTML, CSS, JS, images) at a public URL any
 type = "object"
 
 [tool.input_schema.properties]
-files = { type = "array", description = "Files of the site, each with content or a source_path. With source_dir, files beside it, at paths it does not hold.", items = { type = "object", properties = { path = { type = "string", description = "Path inside the site, forward slashes, e.g. index.html or css/app.css." }, content = { type = "string", description = "The file's content: as written, or base64 with encoding base64." }, encoding = { type = "string", enum = ["utf8", "base64"], description = "How content is written; utf8 unless you say." }, source_path = { type = "string", description = "In place of content: the absolute path of a regular file on the node's host, under a publish root." } }, required = ["path"] } }
+files = { type = "array", description = "Files of the site, each with content or a source_path. With source_dir, files beside it, at paths it does not hold.", items = { type = "object", properties = { path = { type = "string", description = "Path inside the site, forward slashes, e.g. index.html or css/app.css." }, content = { type = "string", description = "The file's content: as written, or base64 with encoding base64.", x-tracon-format = "source" }, encoding = { type = "string", enum = ["utf8", "base64"], description = "How content is written; utf8 unless you say." }, source_path = { type = "string", description = "In place of content: the absolute path of a regular file on the node's host, under a publish root." } }, required = ["path"] } }
 source_dir = { type = "string", description = "The absolute path of a directory on the node's host, under a publish root, published as the site: every regular file under it at its path relative to it, skipping dotfiles and symlinks. It needs index.html at its top." }
 slug = { type = "string", description = "The slug to publish at: 1-63 lowercase letters, digits or dashes, starting with a letter or digit. Leave it out for a random one." }
 title = { type = "string", description = "A title, shown in the operator's library. At most 200 characters." }
@@ -74,7 +74,7 @@ description = "Publish text or Markdown at a public URL anyone with the link can
 type = "object"
 
 [tool.input_schema.properties]
-content = { type = "string", description = "The text." }
+content = { type = "string", description = "The text.", x-tracon-format = "source" }
 source_path = { type = "string", description = "In place of content: the absolute path of a text file on the node's host, under a publish root." }
 content_type = { type = "string", description = "A text/* media type: text/markdown renders as Markdown; text/plain unless you say, or text/markdown for a source_path ending .md." }
 slug = { type = "string", description = "The slug to publish at: 1-63 lowercase letters, digits or dashes, starting with a letter or digit. Leave it out for a random one." }

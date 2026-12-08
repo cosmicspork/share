@@ -21,6 +21,11 @@ export interface ToolDefinition {
 }
 
 const string = (description: string) => ({ type: "string", description });
+// What a call publishes, as opposed to where it goes: Tracon shows it on the
+// card as written, never rendered, and does not match it against its policy's
+// deny patterns, so a page that quotes a denied path or command is still asked
+// rather than refused (tracon#1416).
+const source = (description: string) => ({ ...string(description), "x-tracon-format": "source" });
 const SLUG = string("The item's slug: the path after the public host, e.g. report for https://go.joshbowen.net/report.");
 const NEW_SLUG = string(
   "The slug to publish at: 1-63 lowercase letters, digits or dashes, starting with a letter or digit. Leave it out for a random one.",
@@ -81,7 +86,7 @@ export const TOOLS: ToolDefinition[] = [
             type: "object",
             properties: {
               path: string("Path inside the site, forward slashes, e.g. index.html or css/app.css."),
-              content: string("The file's content: as written, or base64 with encoding base64."),
+              content: source("The file's content: as written, or base64 with encoding base64."),
               encoding: { type: "string", enum: ["utf8", "base64"], description: "How content is written; utf8 unless you say." },
               source_path: string("In place of content: the absolute path of a regular file on the node's host, under a publish root."),
             },
@@ -114,7 +119,7 @@ export const TOOLS: ToolDefinition[] = [
     inputSchema: {
       type: "object",
       properties: {
-        content: string("The text."),
+        content: source("The text."),
         source_path: string("In place of content: the absolute path of a text file on the node's host, under a publish root."),
         content_type: string(
           "A text/* media type: text/markdown renders as Markdown; text/plain unless you say, or text/markdown for a source_path ending .md.",
