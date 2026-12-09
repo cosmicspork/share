@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/cosmicspork/share/compare/v1.3.1...v1.4.0) (2026-12-09)
+
+
+### Features
+
+* **spa:** use @tracon/ui's controls, page head, toolbar and framed flag ([#24](https://github.com/cosmicspork/share/issues/24)) ([b808b64](https://github.com/cosmicspork/share/commit/b808b64d4437a35530e1bf67f64010916458236f))
+
 ## [1.3.1](https://github.com/cosmicspork/share/compare/v1.3.0...v1.3.1) (2026-12-08)
 
 
