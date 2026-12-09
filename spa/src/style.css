@@ -1,6 +1,7 @@
 /* share's own layout on Tracon's look. The fonts, the tokens, the reset and
    the shared primitives (.btn, .lnk, .banner, .empty, .note, .segmented, .tag,
-   .chip, .toggle) come from @tracon/ui, imported first in main.ts; this file
+   .chip, .toggle, and the controls .input, .field, .ck, .phead, .toolbar) come
+   from @tracon/ui, imported first in main.ts; this file
    only places share's screens. Colour rules: amber (--wait) is something
    waiting on you (a slug that would be overwritten), red (--crit) refusal and
    failure, and surfaces step up by --s1..--s3, never by an outline. */
@@ -23,27 +24,17 @@ main {
 .dim { color: var(--dim); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-input, select, textarea {
-  border: 0;
-  background: var(--s2);
-  color: var(--ink);
-  border-radius: 4px;
-  padding: 6px 8px;
-  min-width: 0;
-}
-input[type='checkbox'] { accent-color: var(--acc); }
-input::placeholder, textarea::placeholder { color: var(--dim); opacity: 1; }
-textarea { font: 13px/1.5 var(--mono); resize: vertical; width: 100%; }
-.mono-input { font: 13px var(--mono); }
+/* The text boxes are @tracon/ui's .input (with .mono); a paste is long. */
+.input.paste { resize: vertical; width: 100%; line-height: 1.5; }
 
 /* A notice across the top, with the URL it is about. */
-.banner .copied { margin: 0 8px; width: min(100%, 22rem); font: 12.5px var(--mono); background: var(--s2); }
+.banner .copied { margin: 0 8px; width: min(100%, 22rem); background-color: var(--s2); }
 .banner .lnk { font-size: 12.5px; }
 .banner .check { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--ink); font: 13.5px var(--sans); }
 
 /* The library. */
-.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.filters input { flex: 1 1 220px; padding: 7px 10px; }
+.filters { gap: 12px; }
+.filters .input { flex: 1 1 220px; }
 .list { display: flex; flex-direction: column; gap: 4px; }
 .entry { display: flex; flex-direction: column; gap: 4px; }
 .entry.open { margin-bottom: 8px; }
@@ -92,16 +83,16 @@ textarea { font: 13px/1.5 var(--mono); resize: vertical; width: 100%; }
 .fields { display: flex; flex-wrap: wrap; gap: 14px 20px; }
 .grow { flex: 1 1 260px; }
 .grow2 { flex: 2 1 380px; min-width: 0; }
-.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.field .label { font-size: 12.5px; color: var(--dim); display: flex; gap: 10px; align-items: baseline; }
-.field > input { font-size: 14px; }
+/* A field is @tracon/ui's .field; a label may carry a figure after it. */
+.field > .label { display: flex; gap: 10px; align-items: baseline; }
+.field > .label .mono-text { letter-spacing: 0; text-transform: none; }
 .hint { font-size: 12px; color: var(--dim); }
 .expiry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .expiry .segmented button { padding: 4px 12px; }
-.expiry input { flex: 1 1 12rem; }
+.expiry .input { flex: 1 1 12rem; }
 .slug-input { display: flex; align-items: center; background: var(--s2); border-radius: 4px; min-width: 0; }
-.slug-input .prefix { padding-left: 8px; font: 13px var(--mono); color: var(--dim); white-space: nowrap; }
-.slug-input input { flex: 1; background: transparent; padding-left: 0; }
+.slug-input .prefix { padding-left: 10px; font: 12.5px var(--mono); color: var(--dim); white-space: nowrap; }
+.slug-input .input { flex: 1; background-color: transparent; padding-left: 0; }
 
 .foot, .confirm, .submit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .foot { border-top: 1px solid var(--rule); padding-top: 12px; }

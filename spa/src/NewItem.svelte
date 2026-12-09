@@ -181,9 +181,10 @@
 </script>
 
 <form class="new" onsubmit={submit}>
-  <div class="h4">
-    New
-    <span class="tr-aside"><button class="lnk" type="button" onclick={oncancel}>Cancel</button></span>
+  <div class="phead">
+    <div class="h4">New</div>
+    <span class="grow"></span>
+    <button class="lnk" type="button" onclick={oncancel}>Cancel</button>
   </div>
 
   <Segmented options={kinds} value={kind} label="Kind" onchange={onkind} />
@@ -192,12 +193,12 @@
     {#if prefill.shared}
       <div class="banner ok" role="status">Filled in from the share sheet</div>
     {/if}
-    <div class="panel">
+    <div class="panel on-s1">
       <label class="field">
         <span class="label">Target URL</span>
         <!-- svelte-ignore a11y_autofocus -->
         <input
-          class="mono-input"
+          class="input mono"
           type="url"
           inputmode="url"
           required
@@ -213,10 +214,10 @@
       </label>
     </div>
   {:else if kind === 'paste'}
-    <div class="panel">
+    <div class="panel on-s1">
       <label class="field">
         <span class="label">Text <span class="mono-text" class:crit={pasteSize > MAX_PASTE_BYTES}>{bytes(pasteSize)} of {bytes(MAX_PASTE_BYTES)}</span></span>
-        <textarea rows="12" required spellcheck="false" placeholder="Text or markdown" bind:value={content}></textarea>
+        <textarea class="input mono paste" rows="12" required spellcheck="false" placeholder="Text or markdown" bind:value={content}></textarea>
       </label>
       <div class="field">
         <span class="label">Type</span>
@@ -226,7 +227,7 @@
   {:else}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="panel drop"
+      class="panel on-s1 drop"
       class:over
       ondragover={(e) => {
         e.preventDefault();
@@ -276,7 +277,7 @@
       {/if}
 
       <div class="h4">Checks</div>
-      <ul class="panel checks" aria-label="Checks">
+      <ul class="panel on-s1 checks" aria-label="Checks">
         {#each bundle.checks as check (check.id)}
           <li class="chip" class:bad={!check.ok}>{check.text}<span class="sr">{check.ok ? ', passes' : ', fails'}</span></li>
         {/each}
@@ -286,14 +287,14 @@
 
   {#if kind !== 'bundle' || bundle}
     <div class="h4">Details</div>
-    <div class="panel">
+    <div class="panel on-s1">
       <div class="fields">
         <label class="field grow">
           <span class="label">Slug</span>
           <span class="slug-input">
             <span class="prefix">{host}/</span>
             <input
-              class="mono-input"
+              class="input mono"
               type="text"
               maxlength="63"
               placeholder="random if empty"
@@ -308,7 +309,7 @@
         {#if kind !== 'link'}
           <label class="field grow">
             <span class="label">Title</span>
-            <input type="text" maxlength="200" placeholder="Optional" bind:value={title} />
+            <input class="input" type="text" maxlength="200" placeholder="Optional" bind:value={title} />
           </label>
         {/if}
       </div>
@@ -327,7 +328,7 @@
       <div class="banner" role="status">
         <b>/{taken.slug} already exists{taken.expired ? ' (expired, not yet removed)' : ''}.</b>
         Publishing overwrites the {taken.kind} there in full, title and expiry included.
-        <label class="check"><input type="checkbox" bind:checked={replace} /> Replace the existing {taken.kind}</label>
+        <label class="check"><input class="ck" type="checkbox" bind:checked={replace} /> Replace the existing {taken.kind}</label>
       </div>
     {/if}
 

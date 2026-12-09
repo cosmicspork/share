@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Empty, LoadGate, Row, Segmented, SideButton } from '@tracon/ui/svelte';
+  import { framed } from '@tracon/ui';
   import { onMount } from 'svelte';
   import Fab from './Fab.svelte';
   import ItemEditor from './ItemEditor.svelte';
@@ -7,7 +8,6 @@
   import { explain, share, type Item, type Kind } from './lib/api';
   import { copy } from './lib/copy';
   import { bytes, count, fromNow } from './lib/format';
-  import { framed } from './lib/mode';
   import { sharedUrl } from './lib/shared-in';
 
   type Filter = Kind | 'all';
@@ -127,7 +127,7 @@
       {notice.text}
       {#if notice.url}
         <!-- Selected on focus, so it can be copied by hand where the clipboard is refused. -->
-        <input class="copied" type="text" readonly aria-label="The URL" value={notice.url} onfocus={(e) => e.currentTarget.select()} />
+        <input class="input mono copied" type="text" readonly aria-label="The URL" value={notice.url} onfocus={(e) => e.currentTarget.select()} />
       {/if}
       <button class="lnk" type="button" onclick={() => (notice = null)}>Dismiss</button>
     </div>
@@ -147,17 +147,20 @@
       />
     {/key}
   {:else}
-    <div class="h4">
-      {#if !framed}share{:else}Items{/if}
-      <b>{host ? `${host} · ` : ''}{shown.length === items.length ? count(items.length, 'item') : `${shown.length} of ${count(items.length, 'item')}`}</b>
+    <div class="phead">
+      <div class="h4">
+        {#if !framed}share{:else}Items{/if}
+        <b>{host ? `${host} · ` : ''}{shown.length === items.length ? count(items.length, 'item') : `${shown.length} of ${count(items.length, 'item')}`}</b>
+      </div>
+      <span class="grow"></span>
       <!-- Framed, Tracon's navigation mark takes the corner the floating + sits in,
            so "New" is the way to make something at every width. -->
-      <span class="tr-aside" class:wide-only={!framed}><button class="btn p" type="button" onclick={() => start('bundle')}>New</button></span>
+      <button class="btn p" class:wide-only={!framed} type="button" onclick={() => start('bundle')}>New</button>
     </div>
 
-    <div class="filters">
+    <div class="toolbar filters">
       <Segmented options={filters} value={filter} label="Kind" onchange={(f) => (filter = f)} />
-      <input type="search" placeholder="Filter by slug, title or target" aria-label="Filter by slug, title or target" bind:value={query} />
+      <input class="input grow" type="search" placeholder="Filter by slug, title or target" aria-label="Filter by slug, title or target" bind:value={query} />
     </div>
 
     <LoadGate {status} what="items" onretry={retry} {retrying}>
