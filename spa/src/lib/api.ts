@@ -2,7 +2,7 @@
 // relative to the page: the admin host serves it at `/`, a Tracon node under
 // `/t/<token>/`, and both answer `api/...` beside it.
 import { ShareClient, ShareError } from '../../../cli/client';
-import { framed } from './mode';
+import { framed } from '@tracon/ui';
 
 export type { BundleFile, CommonOptions, Draft, Item, Kind } from '../../../cli/client';
 export { ShareError };

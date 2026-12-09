@@ -21,7 +21,7 @@
     <Segmented {options} value={value.choice} label="Expires" onchange={(choice) => onchange({ ...value, choice })} />
     {#if value.choice === 'custom'}
       <input
-        class="mono-input"
+        class="input mono"
         type="text"
         aria-label="Custom expiry: a duration or a date"
         aria-describedby="{id}-hint"

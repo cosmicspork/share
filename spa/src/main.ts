@@ -1,8 +1,7 @@
 import '@tracon/ui/index.css';
-import { connectChrome, connectTheme } from '@tracon/ui';
+import { connectChrome, connectTheme, framed } from '@tracon/ui';
 import { mount } from 'svelte';
 import App from './App.svelte';
-import { framed } from './lib/mode';
 import './style.css';
 
 // Before the first paint: follow the theme of the Tracon interface framing

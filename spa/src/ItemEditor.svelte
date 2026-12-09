@@ -68,11 +68,11 @@
   }
 </script>
 
-<form class="panel editor" onsubmit={save} aria-label="Edit {item.slug}">
+<form class="panel on-s1 editor" onsubmit={save} aria-label="Edit {item.slug}">
   <div class="fields">
     <label class="field grow">
       <span class="label">Title</span>
-      <input type="text" maxlength="200" bind:value={title} placeholder={item.kind === 'link' ? 'Optional' : item.slug} />
+      <input class="input" type="text" maxlength="200" bind:value={title} placeholder={item.kind === 'link' ? 'Optional' : item.slug} />
     </label>
     <div class="grow2">
       <ExpiryField
