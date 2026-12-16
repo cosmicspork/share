@@ -61,7 +61,7 @@
     if (!framed) {
       const url = sharedUrl(window.location.search);
       if (url) {
-        creating = { kind: 'link', prefill: { url, shared: true } };
+        creating = { kind: 'link', prefill: { url } };
         window.history.replaceState(null, '', window.location.pathname);
       }
     }
@@ -80,8 +80,9 @@
   }
 
   function expires(item: Item): string {
+    if (item.expires_at === null) return '';
     if (item.expired) return 'expired';
-    return item.expires_at === null ? 'never' : fromNow(new Date(item.expires_at));
+    return `expires ${fromNow(new Date(item.expires_at))}`;
   }
 
   /** Say something happened to a URL, with it copied when the browser allows. */
