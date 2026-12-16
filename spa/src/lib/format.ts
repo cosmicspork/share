@@ -49,3 +49,6 @@ export function fromNow(at: Date, now = Date.now()): string {
   const span = count(n, unit as string);
   return seconds >= 0 ? `in ${span}` : `${span} ago`;
 }
+
+/** The Sandboxed toggle's hint, the same on the new-bundle form and the editor. */
+export const SANDBOX_HINT = "Scripts can't use cookies or localStorage, or read the bundle's own files with fetch. Turn off only for pages you wrote.";

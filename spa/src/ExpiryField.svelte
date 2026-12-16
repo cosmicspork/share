@@ -36,11 +36,11 @@
   </div>
   <span class="hint" id="{id}-hint" aria-live="polite">
     {#if resolved === null}
-      Served until you delete it.
+      <!-- Never: the choice says it. -->
     {:else if 'error' in resolved}
       <span class="note" class:crit={value.custom.trim() !== ''}>{resolved.error}</span>
     {:else}
-      <span class="note ok mono-text">{moment(resolved.at)}</span>, {fromNow(resolved.at)}. After that the slug answers 410.
+      {moment(resolved.at)}, {fromNow(resolved.at)}. After that its URL stops working.
     {/if}
   </span>
 </div>
