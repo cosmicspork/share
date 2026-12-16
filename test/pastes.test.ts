@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isMarkdown } from "../src/markdown";
 import { MAX_PASTE_BYTES } from "../src/shared/limits";
 import { admin, CONTENT, errorCode, ok, r2Keys, send } from "./helpers";
 
@@ -93,5 +94,61 @@ describe("pastes", () => {
     expect((await send(`${CONTENT}/tmp`)).status).toBe(404);
     expect((await send(`${CONTENT}/tmp/raw`)).status).toBe(404);
     expect((await admin("DELETE", "/api/items/tmp")).status).toBe(404);
+  });
+});
+
+describe("markdown pastes", () => {
+  const SOURCE = "# Title\n\n*em* [x](https://example.com) <script>alert(1)</script> ![a](https://example.com/i.png)\n";
+
+  it("renders text/markdown as HTML under the same strict CSP", async () => {
+    await ok(admin("POST", "/api/pastes", { content: SOURCE, slug: "notes", content_type: "text/markdown" }));
+    const res = await send(`${CONTENT}/notes`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(res.headers.get("Content-Security-Policy")).toBe("default-src 'none'; style-src 'unsafe-inline'");
+
+    const html = await res.text();
+    expect(html).toContain("<h1>Title</h1>");
+    expect(html).toContain("<em>em</em>");
+    expect(html).toContain('<a href="https://example.com" rel="noopener noreferrer nofollow">');
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toMatch(/<script/i);
+    expect(html).not.toContain("<img");
+    // The image is a link to it, named by its alt text.
+    expect(html).toContain('<a href="https://example.com/i.png" rel="noopener noreferrer nofollow">a</a>');
+    expect(html).toContain("<span>Markdown</span>");
+    expect(html).not.toContain("<pre>");
+  });
+
+  it("knows the type with or without parameters", () => {
+    // The API takes a bare text/* type today; the viewer still reads one with parameters.
+    expect(isMarkdown("text/markdown")).toBe(true);
+    expect(isMarkdown("Text/Markdown; charset=utf-8")).toBe(true);
+    expect(isMarkdown("text/plain")).toBe(false);
+    expect(isMarkdown(null)).toBe(false);
+  });
+
+  it("does not link a javascript: URL", async () => {
+    await ok(admin("POST", "/api/pastes", { content: "[go](javascript:alert(1)) ![i](javascript:alert(2))\n", slug: "js", content_type: "text/markdown" }));
+    const html = await (await send(`${CONTENT}/js`)).text();
+    expect(html).not.toMatch(/href="javascript:/i);
+    expect(html).not.toMatch(/href="[^"]*alert/i);
+  });
+
+  it("serves the Markdown source raw as text/plain", async () => {
+    await ok(admin("POST", "/api/pastes", { content: SOURCE, slug: "src", content_type: "text/markdown" }));
+    const raw = await send(`${CONTENT}/src/raw`);
+    expect(raw.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(await raw.text()).toBe(SOURCE);
+  });
+
+  it("keeps other text types in the escaped <pre> view", async () => {
+    for (const [slug, type] of [["plain", "text/plain"], ["py", "text/x-python"]]) {
+      await ok(admin("POST", "/api/pastes", { content: "# not a heading\n<b>x</b>\n", slug, content_type: type }));
+      const html = await (await send(`${CONTENT}/${slug}`)).text();
+      expect(html, slug).toContain("<pre># not a heading\n&lt;b&gt;x&lt;/b&gt;\n</pre>");
+      expect(html, slug).not.toContain("<h1>not a heading</h1>");
+      expect(html, slug).toContain(`<span>${type}</span>`);
+    }
   });
 });
