@@ -96,6 +96,7 @@ main {
 
 .foot, .confirm, .submit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .foot { border-top: 1px solid var(--rule); padding-top: 12px; }
+.foot .stamp { font: 12.5px var(--sans); }
 /* Its bar and wash are .tone-crit's; the bar is an inset shadow, so the text starts 3px further in. */
 .confirm { border-radius: 4px; padding: 8px 12px 8px 15px; }
 .submit .hint { flex: 1 1 280px; font-size: 12.5px; }
@@ -115,7 +116,7 @@ main {
 .files .bad { background: linear-gradient(90deg, var(--wash-crit), var(--s1) 50%); }
 .files .skipped { color: var(--dim); }
 .files .skipped .path { text-decoration: line-through; }
-.files .skipped .size { color: var(--dim); }
+.files .skipped .size { color: var(--dim); font-family: var(--sans); }
 .more { align-self: flex-start; }
 .checks { flex-direction: row; flex-wrap: wrap; gap: 8px 24px; padding: 12px 14px; }
 

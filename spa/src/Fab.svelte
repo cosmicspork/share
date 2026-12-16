@@ -18,6 +18,7 @@
     { kind: 'bundle', x: 98, y: 21, lx: 162, ly: 21 }
   ];
 
+  const LABELS: Record<Kind, string> = { paste: 'Paste', link: 'Link', bundle: 'Bundle' };
   function pick(kind: Kind) {
     open = false;
     onpick(kind);
@@ -39,7 +40,7 @@
 
   <div inert={!open}>
     {#each petals as p, i (p.kind)}
-      <span class="label" aria-hidden="true" style="--lx: {-p.lx}px; --ly: {-p.ly}px; --d: {i * 22 + 40}ms">{p.kind}</span>
+      <span class="label" aria-hidden="true" style="--lx: {-p.lx}px; --ly: {-p.ly}px; --d: {i * 22 + 40}ms">{LABELS[p.kind]}</span>
       <button
         type="button"
         class="petal"
@@ -163,7 +164,7 @@
     border-radius: 12px;
     background: var(--s3);
     color: var(--ink);
-    font: 12px var(--mono);
+    font: 12px var(--sans);
     white-space: nowrap;
     opacity: 0;
     transform: translate(calc(var(--lx) + 50%), var(--ly));

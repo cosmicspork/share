@@ -104,7 +104,7 @@
     </div>
   {:else}
     <div class="foot">
-      <span class="mono-text dim">created {day(item.created_at)} · updated {day(item.updated_at)}</span>
+      <span class="dim stamp">Created {day(item.created_at)} · updated {day(item.updated_at)}</span>
       <span class="spacer"></span>
       {#if item.kind === 'bundle'}
         <button class="lnk" type="button" onclick={() => onreplace(item)}>Replace files</button>
