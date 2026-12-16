@@ -43,7 +43,7 @@ main {
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: 52px minmax(0, 11rem) minmax(0, 1fr) auto 7.5rem;
+  grid-template-columns: 52px minmax(0, 11rem) minmax(0, 1fr) auto minmax(7.5rem, auto);
   align-items: center;
   gap: 2px 12px;
 }
@@ -51,6 +51,7 @@ main {
 .item .slug { font: 13.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .about { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .detail, .item .expires { font: 12.5px var(--mono); color: var(--dim); white-space: nowrap; }
+.item .expires { font: 12.5px var(--sans); }
 .item .expires { text-align: right; }
 .item .expires.set { color: var(--ink); }
 .item .expires.crit { color: var(--crit); }
@@ -131,7 +132,7 @@ main {
   .item .kind { grid-column: 1; grid-row: 1; }
   .item .slug { grid-column: 2; grid-row: 1; }
   .item .about, .item .detail, .item .expires { grid-column: 1 / -1; text-align: left; }
-  .item .about:empty, .item .detail:empty { display: none; }
+  .item .about:empty, .item .detail:empty, .item .expires:empty { display: none; }
   .expiry .segmented { display: flex; flex: 1 1 100%; }
   .expiry .segmented button { flex: 1; padding-inline: 4px; }
   .foot .btn, .submit .btn { flex: 1 1 100%; }

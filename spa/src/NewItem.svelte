@@ -15,8 +15,6 @@
     slug?: string;
     title?: string;
     replace?: boolean;
-    /** The link came from another app's share sheet. */
-    shared?: boolean;
   }
 
   let {
@@ -190,9 +188,6 @@
   <Segmented options={kinds} value={kind} label="Kind" onchange={onkind} />
 
   {#if kind === 'link'}
-    {#if prefill.shared}
-      <div class="banner ok" role="status">Filled in from the share sheet</div>
-    {/if}
     <div class="panel on-s1">
       <label class="field">
         <span class="label">Target URL</span>
@@ -256,7 +251,6 @@
         {#each shown as file (file.path)}
           {@const problem = fileProblem(file)}
           <li class:bad={problem !== null}>
-            <span class="chip" class:bad={problem !== null}></span>
             <span class="path">{file.path}</span>
             {#if problem}<span class="note crit">{problem}</span>{/if}
             <span class="size">{bytes(file.size)}</span>
@@ -264,7 +258,6 @@
         {/each}
         {#each bundle.skipped as skipped (skipped.path)}
           <li class="skipped">
-            <span class="chip off"></span>
             <span class="path">{skipped.path}</span>
             <span class="size">skipped, {skipped.reason}</span>
           </li>
@@ -276,12 +269,15 @@
         </button>
       {/if}
 
-      <div class="h4">Checks</div>
-      <ul class="panel on-s1 checks" aria-label="Checks">
-        {#each bundle.checks as check (check.id)}
-          <li class="chip" class:bad={!check.ok}>{check.text}<span class="sr">{check.ok ? ', passes' : ', fails'}</span></li>
-        {/each}
-      </ul>
+      {@const failing = bundle.checks.filter((check) => !check.ok)}
+      {#if failing.length}
+        <div class="h4">Checks</div>
+        <ul class="panel on-s1 checks" aria-label="Checks">
+          {#each failing as check (check.id)}
+            <li class="chip bad">{check.text}<span class="sr">, fails</span></li>
+          {/each}
+        </ul>
+      {/if}
     {/if}
   {/if}
 
