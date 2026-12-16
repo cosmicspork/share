@@ -6,7 +6,7 @@
   import { explain, share, type CommonOptions, type Item, type Kind } from './lib/api';
   import { fileProblem, fromDrop, fromInput, slugFrom, type Plan } from './lib/bundle';
   import { payload, resolve, type Expiry } from './lib/expiry';
-  import { bytes, count } from './lib/format';
+  import { bytes, count, SANDBOX_HINT } from './lib/format';
   import { isReservedSlug, SLUG_RE } from '../../src/shared/slugs';
   import { MAX_PASTE_BYTES } from '../../src/shared/limits';
 
@@ -162,12 +162,12 @@
         const item = await share.publishBundle(
           sent.files.map((f) => ({ path: f.path, body: f.file })),
           { ...common, sandbox },
-          { onUploaded: (done, total) => (progress = done < total ? `Uploading ${done} of ${total}` : 'Committing') }
+          { onUploaded: (done, total) => (progress = done < total ? `Uploading ${done} of ${total}` : 'Finishing') }
         );
         // The commit counts what reached storage, not what was meant to.
         const short =
           item.file_count !== sent.files.length || item.size !== sent.total
-            ? `The server holds ${count(item.file_count, 'file')} (${bytes(item.size)}), not the ${sent.files.length} (${bytes(sent.total)}) sent.`
+            ? `it holds ${count(item.file_count, 'file')} (${bytes(item.size)}) of the ${sent.files.length} (${bytes(sent.total)}) chosen.`
             : null;
         oncreated(item, short);
       }
@@ -238,7 +238,7 @@
     >
       <div class="drop-text">
         <b>Drop a folder, or a single .html file</b>
-        <small>Dotfiles are skipped, the same as the CLI.</small>
+        <small>Dotfiles are skipped.</small>
       </div>
       <button class="btn" type="button" onclick={() => folderInput?.click()}>Choose folder</button>
       <button class="btn" type="button" onclick={() => fileInput?.click()}>Choose file</button>
@@ -318,7 +318,7 @@
         <Toggle
           checked={sandbox}
           title="Sandboxed"
-          hint="Opaque origin: no localStorage, cookies or same-origin fetch. Turn off only for pages you wrote."
+          hint={SANDBOX_HINT}
           onchange={(checked) => (sandbox = checked)}
         />
       {/if}
@@ -336,8 +336,8 @@
       <span class="hint" aria-live="polite">
         {#if progress}
           {progress}
-        {:else if kind === 'bundle'}
-          Uploads to a draft, then the server checks it again and switches the slug. Readers see the old bundle until then, never a mixture.
+        {:else if kind === 'bundle' && taken !== null && replace}
+          Readers keep the old {taken.kind} until this one is complete.
         {/if}
       </span>
       <button class="btn p" type="submit" disabled={!ready}>{busy ? 'Working…' : action}</button>

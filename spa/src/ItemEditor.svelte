@@ -5,7 +5,7 @@
   import ExpiryField from './ExpiryField.svelte';
   import { explain, share, type Item } from './lib/api';
   import { fromItem, payload, resolve, type Expiry } from './lib/expiry';
-  import { day } from './lib/format';
+  import { day, SANDBOX_HINT } from './lib/format';
 
   let {
     item,
@@ -90,7 +90,7 @@
     <Toggle
       checked={sandbox}
       title="Sandboxed"
-      hint="Scripts run with an opaque origin: no localStorage, cookies or same-origin fetch. Turn off only for pages you wrote."
+      hint={SANDBOX_HINT}
       onchange={(checked) => (sandbox = checked)}
     />
   {/if}
