@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.4.1](https://github.com/cosmicspork/share/compare/v1.4.0...v1.4.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **spa:** mark only what is wrong or about to change ([#31](https://github.com/cosmicspork/share/issues/31)) ([b32158e](https://github.com/cosmicspork/share/commit/b32158e71187a4bd50a9515913eb9b69c420fdd3)), closes [#27](https://github.com/cosmicspork/share/issues/27)
+* **spa:** say what happens to the reader, not how the Worker does it ([#32](https://github.com/cosmicspork/share/issues/32)) ([5ac03dc](https://github.com/cosmicspork/share/commit/5ac03dcee1a96a8163f46e378b6ece1da34a425d)), closes [#26](https://github.com/cosmicspork/share/issues/26)
+* **spa:** set labels and dates in the sans face ([#30](https://github.com/cosmicspork/share/issues/30)) ([49f740a](https://github.com/cosmicspork/share/commit/49f740a3363601bc21650172f6968217dddc29e3)), closes [#28](https://github.com/cosmicspork/share/issues/28)
+* **worker:** render text/markdown pastes as Markdown ([#33](https://github.com/cosmicspork/share/issues/33)) ([8e6f474](https://github.com/cosmicspork/share/commit/8e6f47442369f401f77c916a4cc19fed318c82d7)), closes [#29](https://github.com/cosmicspork/share/issues/29)
+
 ## [1.4.0](https://github.com/cosmicspork/share/compare/v1.3.1...v1.4.0) (2026-12-09)
 
 
