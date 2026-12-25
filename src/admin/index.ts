@@ -1,5 +1,5 @@
-// The admin host: the write API under /api/ and the admin page (the built
-// files of spa/) everywhere else.
+// The admin host: the write API under /api/, the same as agent tools at /mcp,
+// and the admin page (the built files of spa/) everywhere else.
 //
 // It shares a registrable domain with the content host, so a browser counts
 // the two as same-site and script in a published bundle can send requests
@@ -8,6 +8,7 @@
 import type { Env } from "../env";
 import { handleApi } from "./api";
 import { verifyAccessJwt } from "./auth";
+import { handleMcp } from "./mcp";
 import { error, PAGE_CSP, withAdminHeaders } from "./http";
 
 /** Where the page's build puts files named by their content hash. */
@@ -38,12 +39,14 @@ async function route(req: Request, env: Env): Promise<Response> {
     }
   }
 
-  if (!(await verifyAccessJwt(req.headers.get("Cf-Access-Jwt-Assertion"), env))) {
+  const who = await verifyAccessJwt(req.headers.get("Cf-Access-Jwt-Assertion"), env);
+  if (!who) {
     return error(401, "unauthorized", "missing or invalid Access token");
   }
 
   const { pathname } = new URL(req.url);
-  if (pathname.startsWith("/api/")) return handleApi(req, env, pathname);
+  if (pathname.startsWith("/api/")) return handleApi(req, env, pathname, who);
+  if (pathname === "/mcp") return handleMcp(req, env, who);
   if (!safe) {
     return pathname === "/"
       ? error(405, "method_not_allowed", "method not allowed")

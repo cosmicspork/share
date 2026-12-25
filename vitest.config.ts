@@ -11,6 +11,7 @@ export default defineConfig(async () => {
           bindings: {
             ACCESS_TEAM_DOMAIN: "team.cloudflareaccess.example",
             ACCESS_AUD: "test-audience",
+            TRACON_CLIENT_ID: "tracon-node.access",
             TEST_MIGRATIONS: migrations,
           },
         },

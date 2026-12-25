@@ -13,6 +13,12 @@ declare global {
       ACCESS_TEAM_DOMAIN: string;
       /** Application Audience (AUD) tag of the Access application */
       ACCESS_AUD: string;
+      /**
+       * Client id of the Access service token a Tracon node calls /mcp with.
+       * The node asks the operator before it sends a write, so its writes run
+       * at once; everyone else's wait on the admin page. Empty: all wait.
+       */
+      TRACON_CLIENT_ID: string;
     }
   }
 }

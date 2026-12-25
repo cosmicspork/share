@@ -1,0 +1,129 @@
+// share's tools over MCP, at /mcp on the admin host. Every request has passed
+// the checks in ./index, Access included.
+//
+// Streamable HTTP without sessions: each POST carries one JSON-RPC message and
+// is answered with one JSON body. There is nothing for the server to say on
+// its own, so there is no event stream to GET.
+//
+// A read answers at once. A write runs at once only for the Tracon node whose
+// service token TRACON_CLIENT_ID names, because the node asks the operator
+// before it sends one. Anyone else's waits on the admin page (./pending).
+import { ShareError } from "../../cli/client";
+import type { Env } from "../env";
+import { MAX_MCP_BYTES } from "../shared/limits";
+import { call, preview, ToolError, WORKER_TOOLS, WRITES } from "../shared/tools";
+import type { Identity } from "./auth";
+import { localClient } from "./client";
+import { error, json } from "./http";
+import { hold } from "./pending";
+
+/** The protocol revisions this speaks, newest first. They differ in nothing used here. */
+const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
+
+const INSTRUCTIONS =
+  "share publishes static sites (bundles), text (pastes) and short links at public URLs that anyone with the link can open. " +
+  "Publish only what the operator means to be public. " +
+  "A write may answer with state pending: it has not happened, and waits for the operator to approve it on share's own page.";
+
+interface Message {
+  jsonrpc?: unknown;
+  id?: unknown;
+  method?: unknown;
+  params?: { protocolVersion?: unknown; name?: unknown; arguments?: unknown };
+}
+
+const errorResult = (text: string) => ({ content: [{ type: "text", text }], isError: true });
+
+export async function handleMcp(req: Request, env: Env, who: Identity): Promise<Response> {
+  if (req.method !== "POST") {
+    const res = error(405, "method_not_allowed", "POST one JSON-RPC message; there is no event stream or session here");
+    res.headers.set("Allow", "POST");
+    return res;
+  }
+  // As on the API: a type a page on another origin cannot send unasked.
+  const type = (req.headers.get("Content-Type") ?? "").split(";")[0]!.trim().toLowerCase();
+  if (type !== "application/json") return error(415, "unsupported_media_type", "send Content-Type: application/json");
+  const version = req.headers.get("MCP-Protocol-Version");
+  if (version !== null && !VERSIONS.includes(version)) {
+    return error(400, "bad_protocol_version", `this speaks MCP ${VERSIONS.join(", ")}`);
+  }
+
+  const tooLarge = () => rpcError(null, -32600, `a call can be at most ${MAX_MCP_BYTES} bytes; publish a larger site with the share CLI`, 413);
+  if (Number(req.headers.get("Content-Length") ?? 0) > MAX_MCP_BYTES) return tooLarge();
+  const body = await req.arrayBuffer();
+  if (body.byteLength > MAX_MCP_BYTES) return tooLarge();
+  let message: Message;
+  try {
+    message = JSON.parse(new TextDecoder().decode(body)) as Message;
+  } catch {
+    return rpcError(null, -32700, "not JSON", 400);
+  }
+  if (typeof message !== "object" || message === null || Array.isArray(message) || typeof message.method !== "string") {
+    return rpcError(null, -32600, "send one JSON-RPC request", 400);
+  }
+  // A notification has no id and gets no answer.
+  if (message.id === undefined || message.id === null) return new Response(null, { status: 202 });
+
+  const answer = (result: unknown) => json({ jsonrpc: "2.0", id: message.id, result });
+  switch (message.method) {
+    case "initialize": {
+      const asked = message.params?.protocolVersion;
+      return answer({
+        protocolVersion: typeof asked === "string" && VERSIONS.includes(asked) ? asked : VERSIONS[0],
+        capabilities: { tools: {} },
+        serverInfo: { name: "share", version: "1" },
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case "ping":
+      return answer({});
+    case "tools/list":
+      return answer({ tools: WORKER_TOOLS });
+    case "tools/call": {
+      const name = message.params?.name;
+      if (typeof name !== "string" || !WORKER_TOOLS.some((t) => t.name === name)) {
+        return rpcError(message.id, -32602, `share has no tool ${String(name)}`);
+      }
+      const args = message.params?.arguments ?? {};
+      if (typeof args !== "object" || Array.isArray(args)) return rpcError(message.id, -32602, "arguments must be an object");
+      try {
+        const out = await run(env, who, name, args as Record<string, unknown>);
+        return answer({ content: [{ type: "text", text: JSON.stringify(out, null, 2) }] });
+      } catch (e) {
+        if (e instanceof ToolError) return answer(errorResult(e.message));
+        if (e instanceof ShareError) return answer(errorResult(`${e.code}: ${e.message}`));
+        throw e;
+      }
+    }
+    default:
+      return rpcError(message.id, -32601, `share has no ${message.method}`);
+  }
+}
+
+async function run(env: Env, who: Identity, name: string, args: Record<string, unknown>): Promise<unknown> {
+  const client = localClient(env);
+  if (!WRITES.has(name) || asksFirst(env, who)) return call(client, name, args);
+  const waiting = await hold(env, {
+    tool: name,
+    args,
+    caller: who.email ?? who.service ?? "unnamed",
+    // Refuses here, to the agent, what could not be applied anyway.
+    preview: await preview(client, name, args),
+  });
+  return {
+    state: "pending",
+    id: waiting.id,
+    would: waiting.summary,
+    approve_at: `https://${env.ADMIN_HOST}/`,
+    message: "Nothing has changed yet. Ask the operator to approve or discard this on share's page; it is dropped after 7 days.",
+  };
+}
+
+/** Whether the caller is the Tracon node, which puts a write to the operator before it calls. */
+function asksFirst(env: Env, who: Identity): boolean {
+  const node = (env.TRACON_CLIENT_ID ?? "").trim();
+  return node !== "" && who.service === node;
+}
+
+const rpcError = (id: unknown, code: number, message: string, status = 200): Response =>
+  json({ jsonrpc: "2.0", id, error: { code, message } }, status);

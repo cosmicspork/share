@@ -3,6 +3,8 @@ import type { ItemRow } from "./items";
 export const bundlePrefix = (slug: string, version: string): string => `b/${slug}/${version}/`;
 export const bundleKey = (slug: string, version: string, path: string): string =>
   bundlePrefix(slug, version) + path;
+/** The arguments of a write that waits for approval. The content host reads neither row nor object. */
+export const pendingKey = (id: string): string => `pending/${id}`;
 export const pasteKey = (slug: string): string => `p/${slug}`;
 
 export interface StoredFile {

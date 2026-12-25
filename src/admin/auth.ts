@@ -104,48 +104,58 @@ function b64urlJson(input: string): Record<string, unknown> | null {
   }
 }
 
+/** Who Access let in, from claims it signed. */
+export interface Identity {
+  /** The client id of an Access service token; null when a person signed in. */
+  service: string | null;
+  /** The person's address, when Access gives one. */
+  email: string | null;
+}
+
 /**
- * True only for a token that Access signed (RS256, a key from the team's
+ * Who the token names, and only for a token that Access signed (RS256, a key from the team's
  * JWKS) for this application (`aud`), from this team (`iss`), and that has
- * not expired. Fails closed on any doubt, including missing configuration.
+ * not expired. null, failing closed, on any doubt, including missing configuration.
  */
 export async function verifyAccessJwt(
   token: string | null,
   env: Env,
   nowMs = Date.now(),
-): Promise<boolean> {
-  if (!token) return false;
+): Promise<Identity | null> {
+  if (!token) return null;
   const origin = teamOrigin(env);
   const audience = (env.ACCESS_AUD ?? "").trim();
-  if (!origin || !audience) return false;
+  if (!origin || !audience) return null;
 
   const parts = token.split(".");
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3) return null;
   const [h, p, s] = parts as [string, string, string];
   const header = b64urlJson(h);
   const payload = b64urlJson(p);
   const signature = b64urlBytes(s);
-  if (!header || !payload || !signature) return false;
+  if (!header || !payload || !signature) return null;
 
   // Pinned algorithm: never let the token choose how it is verified.
-  if (header.alg !== "RS256" || typeof header.kid !== "string") return false;
+  if (header.alg !== "RS256" || typeof header.kid !== "string") return null;
 
   const key = await signingKey(origin, header.kid, nowMs);
-  if (!key) return false;
+  if (!key) return null;
   const valid = await crypto.subtle.verify(
     "RSASSA-PKCS1-v1_5",
     key,
     signature,
     new TextEncoder().encode(`${h}.${p}`),
   );
-  if (!valid) return false;
+  if (!valid) return null;
 
   const now = Math.floor(nowMs / 1000);
-  if (payload.iss !== origin) return false;
+  if (payload.iss !== origin) return null;
   const aud = payload.aud;
   const audOk = Array.isArray(aud) ? aud.includes(audience) : aud === audience;
-  if (!audOk) return false;
-  if (typeof payload.exp !== "number" || payload.exp <= now) return false;
-  if (typeof payload.nbf === "number" && payload.nbf > now + CLOCK_SKEW_SECONDS) return false;
-  return true;
+  if (!audOk) return null;
+  if (typeof payload.exp !== "number" || payload.exp <= now) return null;
+  if (typeof payload.nbf === "number" && payload.nbf > now + CLOCK_SKEW_SECONDS) return null;
+  // Access names a service token by its client id here, and gives it no `sub`.
+  const text = (claim: unknown): string | null => (typeof claim === "string" && claim !== "" ? claim : null);
+  return { service: text(payload.common_name), email: text(payload.email) };
 }

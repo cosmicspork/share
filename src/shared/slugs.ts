@@ -7,6 +7,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "raw",
   "static",
   "assets",
+  "mcp",
   "favicon.ico",
   "robots.txt",
   ".well-known",

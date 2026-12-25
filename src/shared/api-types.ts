@@ -24,6 +24,19 @@ export interface Item {
   expired: boolean;
 }
 
+/** A write asked for over MCP that waits for the operator. */
+export interface PendingWrite {
+  id: string;
+  /** The tool that was called, e.g. publish_paste. */
+  tool: string;
+  /** Who Access said was calling: an address, or a service token's client id. */
+  caller: string;
+  summary: string;
+  /** What it would do, as Markdown. */
+  body: string;
+  created_at: string;
+}
+
 /** A bundle upload in progress, as `POST /api/bundles` answers. */
 export interface Draft {
   slug: string;

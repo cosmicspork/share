@@ -37,7 +37,7 @@ describe("slugs", () => {
 
   it("refuses reserved slugs for every kind", async () => {
     expect([...RESERVED_SLUGS].sort()).toEqual(
-      [".well-known", "admin", "api", "assets", "favicon.ico", "raw", "robots.txt", "static"],
+      [".well-known", "admin", "api", "assets", "favicon.ico", "mcp", "raw", "robots.txt", "static"],
     );
     for (const slug of RESERVED_SLUGS) {
       expect((await link({ slug, replace: true })).status, slug).toBe(400);

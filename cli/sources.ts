@@ -10,6 +10,7 @@ import { constants } from "node:fs";
 import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, sep } from "node:path";
 import { MAX_BUNDLE_FILES } from "../src/shared/limits";
+import { SETTING, SourceError } from "../src/shared/tools";
 
 /** Where share may read host files from, as the operator set it. */
 export interface HostFiles {
@@ -21,15 +22,7 @@ export interface HostFiles {
   problem?: string;
 }
 
-/** A path source refused: outside the roots, missing, not a regular file, too large. */
-export class SourceError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SourceError";
-  }
-}
-
-export const SETTING = "publish_roots";
+export { SETTING, SourceError };
 
 /**
  * `publish_roots` from `<data>/plugin.toml`, read at each use so a change
