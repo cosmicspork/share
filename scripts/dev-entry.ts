@@ -1,11 +1,11 @@
 // Entry point for `just dev` only. It wraps the real Worker with a stand-in
 // for Cloudflare Access, so the admin API and page work on localhost:
 //
-//   /, /api/*, /assets/* and /<file.ext>  -> the admin host, as if Access
+//   /, /api/*, /mcp, /assets/* and /<file.ext>  -> the admin host, as if Access
 //                                            had let you in
 //   everything else                        -> the content host
 //
-// (The two never overlap: the content host has no index, "api" and "assets"
+// (The two never overlap: the content host has no index, "api", "mcp" and "assets"
 // are reserved slugs, and no slug contains a dot.) The stand-in signs a short-lived JWT per request and
 // answers the Worker's request for the team's signing keys, so the real
 // verification code runs unchanged. wrangler.jsonc does not reference this
@@ -24,11 +24,21 @@ const b64url = (data: string | ArrayBuffer): string => {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 
-async function accessJwt(env: Env): Promise<string> {
+/** The client id of a service token sent in one header, as Access reads it from Authorization. */
+function serviceToken(req: Request): string | null {
+  try {
+    const token = JSON.parse(req.headers.get("Authorization") ?? "") as Record<string, unknown>;
+    return typeof token["cf-access-client-id"] === "string" ? token["cf-access-client-id"] : null;
+  } catch {
+    return req.headers.get("CF-Access-Client-Id");
+  }
+}
+
+async function accessJwt(env: Env, service: string | null): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const input = [
     b64url(JSON.stringify({ alg: "RS256", kid: "dev", typ: "JWT" })),
-    b64url(JSON.stringify({ iss: `https://${DEV_TEAM}`, aud: [env.ACCESS_AUD], iat: now, exp: now + 60 })),
+    b64url(JSON.stringify({ iss: `https://${DEV_TEAM}`, aud: [env.ACCESS_AUD], iat: now, exp: now + 60, ...(service ? { common_name: service } : { email: "you@dev.invalid" }) })),
   ].join(".");
   const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", (await keyPair()).privateKey, new TextEncoder().encode(input));
   return `${input}.${b64url(sig)}`;
@@ -53,6 +63,7 @@ export default {
     const isAdmin =
       url.pathname === "/" ||
       url.pathname.startsWith("/api/") ||
+      url.pathname === "/mcp" ||
       url.pathname.startsWith("/assets/") ||
       (/^\/[^/]+\.[^/]+$/.test(url.pathname) && url.pathname !== "/robots.txt");
     url.protocol = "https:";
@@ -62,7 +73,7 @@ export default {
     const headers = new Headers(req.headers);
     headers.delete("Cf-Access-Jwt-Assertion");
     if (isAdmin) {
-      headers.set("Cf-Access-Jwt-Assertion", await accessJwt(env));
+      headers.set("Cf-Access-Jwt-Assertion", await accessJwt(env, serviceToken(req)));
       // The browser's origin is localhost (and wrangler dev rewrites it to the
       // first route's host); the Worker expects the admin host's own origin.
       if (headers.has("Origin")) headers.set("Origin", `https://${env.ADMIN_HOST}`);

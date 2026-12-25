@@ -6,9 +6,9 @@
 //   const item = await share.createLink({ url: "https://example.com" });
 //   console.log(item.url);
 
-import type { Draft, Item, Kind } from "../src/shared/api-types";
+import type { Draft, Item, Kind, PendingWrite } from "../src/shared/api-types";
 
-export type { Draft, Item, Kind };
+export type { Draft, Item, Kind, PendingWrite };
 
 export interface CommonOptions {
   slug?: string;
@@ -151,6 +151,19 @@ export class ShareClient {
     await this.request("DELETE", `/api/items/${encodeURIComponent(slug)}`);
   }
 
+  async pending(): Promise<PendingWrite[]> {
+    return (await this.json<{ pending: PendingWrite[] }>("GET", "/api/pending")).pending;
+  }
+
+  /** What the write's tool answered: the item, or `{ deleted: slug }`. */
+  async approve(id: string): Promise<Item | { deleted: string }> {
+    return (await this.json<{ result: Item | { deleted: string } }>("POST", `/api/pending/${encodeURIComponent(id)}/approve`)).result;
+  }
+
+  async discard(id: string): Promise<void> {
+    await this.request("DELETE", `/api/pending/${encodeURIComponent(id)}`);
+  }
+
   private async json<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await this.request(
       method,
@@ -175,7 +188,7 @@ export class ShareClient {
     if (res.ok) return res;
 
     // A browser hides a manual redirect as an opaque answer with status 0.
-    if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+    if ((res.type as string) === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
       throw new ShareError(res.status || 401, "access_denied", "Cloudflare Access wants a login (the session or service token was not accepted)");
     }
     let code = "http_error";

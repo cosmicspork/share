@@ -34,12 +34,79 @@ built files.
   is taken has to be replaced on purpose.
 - **Expiry** is Never, a preset, or Custom: a duration (`36h`, `2w`) or a date
   and time (`2026-12-11 09:00`, local), shown back as the moment it comes to.
+- **Waiting for you** appears above the list when an agent has asked for a
+  write over [MCP](#mcp) that needs your approval.
 - **On a phone** the page installs to the home screen, and a + in the corner
   opens the three kinds. Installed on Android it is also a share target:
   sharing a link from another app opens New link with it filled in. iOS has no
   share targets for web apps.
 
 [`@tracon/ui`]: https://github.com/cosmicspork/tracon/tree/main/packages/ui
+
+## MCP
+
+`https://go-admin.joshbowen.net/mcp` serves MCP over streamable HTTP, behind
+the same Access check as the API, and not on the public host. Its tools are
+`list`, `show`, `publish_bundle`, `publish_paste`, `publish_link`, `update` and
+`delete`, as in the [Tracon plugin](#agent-tools), except that content is always
+sent in the call: nothing is read from a machine's disk. A request is at most
+16 MiB, so publish a larger bundle with the CLI. There are no sessions and no
+event stream.
+
+Everything published is public, and an MCP client may run a tool without asking
+anyone. So a write runs at once only when it comes from the service token named
+by `TRACON_CLIENT_ID` in `wrangler.jsonc`, because a Tracon node asks you first.
+A write from any other caller, or from all of them while that variable is empty,
+answers `"state": "pending"` and changes nothing until you approve it on the
+admin page:
+
+- Only a person signed in through Access can approve. A service token gets a 403.
+- An approval applies to the item as it was when the write was asked for. If the
+  item has changed since, nothing is written and the request is dropped.
+- At most 50 writes wait at a time, and each is dropped after 7 days.
+
+This guards `/mcp` only. A service token that can reach `/mcp` can also call
+`/api`, which asks nobody, so give one only to a client you trust with that.
+
+### Connecting Tracon
+
+1. In Zero Trust, create a service token for the node and include it in the admin
+   application's **Service Auth** policy.
+2. A Tracon `[[mcp_server]]` sends one header, so let Access read the token from
+   one: set `read_service_tokens_from_header` to `Authorization` on the
+   application, [through the API][single-header]. The two-header form the CLI uses
+   keeps working.
+3. Set `TRACON_CLIENT_ID` in `wrangler.jsonc` to the token's client id, and deploy.
+   The id is not a secret.
+4. Store the token on the node, as the JSON that header carries:
+
+   ```toml
+   # share-mcp.toml, mode 600, then: tracon credential import share-mcp.toml
+   [credentials.share-mcp]
+   channels = ["personal"]
+   [credentials.share-mcp.env]
+   TOKEN = '{"cf-access-client-id": "xxxxxxxx.access", "cf-access-client-secret": "xxxxxxxx"}'
+   ```
+
+5. Remove the share plugin, since a plugin and a server can't share a name, and
+   add to `node.toml`:
+
+   ```toml
+   [[mcp_server]]
+   name = "share"
+   url = "https://go-admin.joshbowen.net/mcp"
+   channels = ["personal"]
+   credential = "share-mcp"
+   header = "Authorization"
+   allow = ["list", "show"]
+   ask = ["publish_*", "update", "delete"]
+   ```
+
+   The tools keep their names, such as `share__list`. Keep every write under
+   `ask`: share doesn't ask again for this token. The cards show the call's exact
+   arguments in place of the plugin's preview.
+
+[single-header]: https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/#authenticate-with-a-single-header
 
 ## Tracon plugin
 
@@ -196,6 +263,9 @@ All on `go-admin.joshbowen.net`, JSON in and out. Errors are
 | `POST /api/bundles`                                | `sandbox` + common; returns `{slug, version}`     |
 | `PUT /api/bundles/<slug>/<version>/files/<path>`   | the raw file                                      |
 | `POST /api/bundles/<slug>/<version>/commit`        |                                                   |
+| `GET /api/pending`                                 | writes asked for over MCP that wait for approval  |
+| `POST /api/pending/<id>/approve`                   | a signed-in person only                           |
+| `DELETE /api/pending/<id>`                         | discards it                                       |
 
 Common fields: `slug`, `title`, `replace`, and either `expires_in` (seconds or
 `"7d"`) or `expires_at` (ISO 8601; `null` clears it in a PATCH).
@@ -264,6 +334,7 @@ Cloudflare resources or deploys by itself except CI on `main`.
    - `ACCESS_AUD`: the application's Audience (AUD) tag
 
    Neither is a secret. While either is empty the admin host rejects everything.
+   `TRACON_CLIENT_ID` is optional: see [MCP](#mcp).
 4. **Service token for the CLI.** Create one under Access > Service Auth, and
    add a second policy to the application with the action **Service Auth**
    that includes that token. Keep the client id and secret for the CLI
@@ -295,7 +366,7 @@ just deploy     # break-glass: check, test, migrate, deploy
 ```
 
 `just dev` runs the real Worker behind `scripts/dev-entry.ts`, a wrapper that
-stands in for Cloudflare Access on one port: `/`, `/api/*` and the page's files
+stands in for Cloudflare Access on one port: `/`, `/api/*`, `/mcp` and the page's files
 go to the admin host with a freshly signed token, every other path goes to the
 content host.
 The Worker's own token verification still runs. Point the CLI at it with
@@ -308,20 +379,22 @@ Layout:
 ```
 src/index.ts        host dispatch and the cron handler
 src/content.ts      the content host (imports nothing from src/admin)
-src/admin/          Access verification, request checks, API, serving the page
+src/admin/          Access verification, request checks, API, MCP, serving the page
 spa/                the admin page (Svelte), with its own package.json
-src/shared/         slugs, paths, limits, storage and cleanup used by both
+src/shared/         slugs, paths, limits, storage and cleanup used by both;
+                    tools.ts is the agent tools, for /mcp and the plugin
 migrations/         D1 schema
 cli/                the share CLI; client.ts is the reusable HTTP client,
                     serve.ts and contract.ts the Tracon plugin's process,
-                    tools.ts its tools, sources.ts files read from its host
+                    tools.ts its tools over sources.ts, files read from its host
 tracon-plugin.toml  the plugin's manifest
 test/               vitest suite
 ```
 
 Storage: D1 has one `items` row per slug plus a `drafts` table for bundle
-uploads in progress. R2 holds bundle files at `b/<slug>/<version>/<path>` and
-pastes at `p/<slug>`. A daily cron deletes expired items and stale drafts;
+uploads in progress and a `pending` table for writes that wait for approval,
+whose arguments are in R2 at `pending/<id>`. R2 also holds bundle files at `b/<slug>/<version>/<path>` and
+pastes at `p/<slug>`. A daily cron deletes expired items, stale drafts and old pending writes;
 until it runs, an expired slug answers 410.
 
 ## Deployment

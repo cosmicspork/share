@@ -70,6 +70,17 @@ main {
 }
 .side:hover { color: var(--ink); background: var(--s2); }
 
+/* Writes that wait for approval, above the library. */
+.waiting { display: flex; flex-direction: column; gap: 8px; }
+.waiting + .waiting { border-top: 1px solid var(--rule); padding-top: 12px; }
+.waiting .what { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; }
+.waiting .what b { font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
+.waiting .dim, .waiting summary { font-size: 12.5px; }
+.waiting summary { color: var(--ink2); cursor: pointer; }
+.waiting pre { margin: 8px 0 0; padding: 12px; max-height: 24rem; overflow: auto; background: var(--s2); border-radius: 4px; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.waiting .foot { border-top: 0; padding-top: 0; flex-wrap: nowrap; }
+.waiting .foot .btn { width: auto; flex: none; }
+
 /* A block of fields. */
 .panel {
   background: var(--s1);

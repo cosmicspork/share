@@ -4,7 +4,7 @@
 import { ShareClient, ShareError } from '../../../cli/client';
 import { framed } from '@tracon/ui';
 
-export type { BundleFile, CommonOptions, Draft, Item, Kind } from '../../../cli/client';
+export type { BundleFile, CommonOptions, Draft, Item, Kind, PendingWrite } from '../../../cli/client';
 export { ShareError };
 
 export const share = new ShareClient({ adminUrl: '.', client: framed ? null : 'ui' });

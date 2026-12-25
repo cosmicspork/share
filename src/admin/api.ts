@@ -10,6 +10,9 @@
 //   POST   /api/bundles                           { sandbox?, ...common }  -> { slug, version }
 //   PUT    /api/bundles/<slug>/<version>/files/<path>    raw file body
 //   POST   /api/bundles/<slug>/<version>/commit
+//   GET    /api/pending                           writes asked for over /mcp, oldest first
+//   POST   /api/pending/<id>/approve              run one; only for a person who signed in
+//   DELETE /api/pending/<id>                      discard one
 //
 // common: { slug?, title?, expires_at?, expires_in?, replace? }
 import type { Env } from "../env";
@@ -39,7 +42,10 @@ import {
   listBundle,
   pasteKey,
 } from "../shared/storage";
+import type { Identity } from "./auth";
+import { localClient } from "./client";
 import { ApiError, error, json } from "./http";
+import { approve, discard, listPending } from "./pending";
 
 /** Sent by the CLI and the admin page on requests that have no JSON body. */
 export const CLIENT_HEADER = "X-Share-Client";
@@ -56,16 +62,17 @@ interface DraftRow {
   created_at: number;
 }
 
-export async function handleApi(req: Request, env: Env, pathname: string): Promise<Response> {
+/** `who` is whom Access let in, or null for a call the Worker makes to itself (./client). */
+export async function handleApi(req: Request, env: Env, pathname: string, who: Identity | null): Promise<Response> {
   try {
-    return await dispatch(req, env, pathname);
+    return await dispatch(req, env, pathname, who);
   } catch (e) {
     if (e instanceof ApiError) return error(e.status, e.code, e.message);
     throw e;
   }
 }
 
-async function dispatch(req: Request, env: Env, pathname: string): Promise<Response> {
+async function dispatch(req: Request, env: Env, pathname: string, who: Identity | null): Promise<Response> {
   const method = req.method;
   if (method !== "GET" && method !== "HEAD") requireJsonOrCustomHeader(req);
 
@@ -101,6 +108,23 @@ async function dispatch(req: Request, env: Env, pathname: string): Promise<Respo
   if ((m = /^\/api\/bundles\/([^/]+)\/([^/]+)\/commit$/.exec(pathname))) {
     if (method === "POST") return commitDraft(env, m[1]!, m[2]!);
     throw methodNotAllowed();
+  }
+  if (pathname === "/api/pending") {
+    if (method === "GET") return json({ pending: await listPending(env) });
+    throw methodNotAllowed();
+  }
+  if ((m = /^\/api\/pending\/([^/]+)\/approve$/.exec(pathname))) {
+    if (method !== "POST") throw methodNotAllowed();
+    // Whatever asked for the write may hold a service token; approving is the operator's.
+    if (who === null || who.service !== null) {
+      throw new ApiError(403, "not_a_person", "only a person signed in to the admin page can approve a write");
+    }
+    return json({ result: await approve(env, localClient(env), m[1]!) });
+  }
+  if ((m = /^\/api\/pending\/([^/]+)$/.exec(pathname))) {
+    if (method !== "DELETE") throw methodNotAllowed();
+    await discard(env, m[1]!);
+    return new Response(null, { status: 204 });
   }
   throw new ApiError(404, "not_found", "not found");
 }

@@ -1,7 +1,7 @@
 import type { Env } from "../env";
 import { type ItemRow, nowSeconds } from "./items";
-import { STALE_DRAFT_SECONDS } from "./limits";
-import { deleteBundleVersion, deleteItemContent } from "./storage";
+import { PENDING_SECONDS, STALE_DRAFT_SECONDS } from "./limits";
+import { deleteBundleVersion, deleteItemContent, pendingKey } from "./storage";
 
 /** Delete bundle drafts that were never committed, and their uploaded files. */
 export async function sweepStaleDrafts(env: Env, now = nowSeconds()): Promise<number> {
@@ -49,7 +49,17 @@ export async function sweepExpired(env: Env, now = nowSeconds()): Promise<number
   return results.length;
 }
 
+/** Drop writes nobody approved or discarded in time. */
+export async function sweepPending(env: Env, now = nowSeconds()): Promise<number> {
+  const { results } = await env.DB.prepare("DELETE FROM pending WHERE created_at < ? RETURNING id")
+    .bind(now - PENDING_SECONDS)
+    .all<{ id: string }>();
+  if (results.length > 0) await env.BUCKET.delete(results.map((r) => pendingKey(r.id)));
+  return results.length;
+}
+
 export async function sweep(env: Env, now = nowSeconds()): Promise<void> {
   await sweepExpired(env, now);
   await sweepStaleDrafts(env, now);
+  await sweepPending(env, now);
 }
