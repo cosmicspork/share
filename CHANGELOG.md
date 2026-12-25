@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/cosmicspork/share/compare/v1.4.2...v1.5.0) (2026-12-25)
+
+
+### Features
+
+* an MCP endpoint on the Worker ([#41](https://github.com/cosmicspork/share/issues/41)) ([b3de69d](https://github.com/cosmicspork/share/commit/b3de69dcd4700f5b94ae246a648d6a431786033a))
+
 ## [1.4.2](https://github.com/cosmicspork/share/compare/v1.4.1...v1.4.2) (2026-12-17)
 
 
