@@ -24,7 +24,7 @@
     // Client id of the service token a Tracon node calls /mcp with (not a
     // secret). While it is empty, every write made over /mcp waits for
     // approval on the admin page.
-    "TRACON_CLIENT_ID": ""
+    "TRACON_CLIENT_ID": "931e1d5a350a4afd1e5ff235aad35826.access"
   },
 
   "d1_databases": [
