@@ -78,7 +78,7 @@ describe("the MCP endpoint", () => {
     expect((await post(" ".repeat(MAX_MCP_BYTES + 1))).status).toBe(413);
   });
 
-  it("lists the plugin's tools, without the arguments that read a node's host", async () => {
+  it("lists the tools, and none reads a file from a machine's disk", async () => {
     const { tools } = (await rpc("tools/list")).result;
     expect(tools.map((t: { name: string }) => t.name)).toEqual(["list", "show", "publish_bundle", "publish_paste", "publish_link", "update", "delete"]);
     const said = JSON.stringify(tools);
@@ -119,9 +119,31 @@ describe("a write from the Tracon node", () => {
     await tool("publish_link", { url: "https://example.com/", slug: "ex" });
     expect((await tool("publish_link", { url: "https://example.org/", slug: "ex" })).refused).toContain("already exists");
     expect((await tool("publish_link", { url: "javascript:alert(1)" })).refused).toContain("only http");
-    expect((await tool("publish_paste", { source_path: "/etc/passwd" })).refused).toContain("cannot read from here");
-    expect((await tool("publish_bundle", { source_dir: "/etc" })).refused).toContain("cannot read from here");
+    expect((await tool("publish_paste", { source_path: "/etc/passwd" })).refused).toContain("content must be a string");
+    expect((await tool("publish_bundle", { source_dir: "/etc" })).refused).toContain("files must list");
     expect((await tool("show", { slug: "none" })).refused).toContain("not_found");
+  });
+
+  it("is refused for a bundle that could not be served as sent", async () => {
+    const index = { path: "index.html", content: "<h1>hi</h1>" };
+    const refused = async (files: unknown) => (await tool("publish_bundle", { slug: "site", files })).refused;
+    expect(await refused([])).toContain("must list");
+    expect(await refused([{ path: "a.css", content: "" }])).toContain("index.html at its root");
+    expect(await refused([index, index])).toContain("listed twice");
+    expect(await refused([index, { path: "../up", content: "" }])).toContain("cannot be published");
+    expect(await refused([index, { path: "a.png", content: "%", encoding: "base64" }])).toContain("not base64");
+    expect(await refused([index, { path: "a.txt", source_path: "/etc/passwd" }])).toContain("content must be a string");
+    expect((await tool("list", {})).items).toEqual([]);
+  });
+
+  it("says before and after when an update waits, and refuses one that changes nothing", async () => {
+    await tool("publish_link", { url: "https://example.com/", slug: "ex", title: "Old" });
+    expect((await tool("update", { slug: "ex", title: "Old" }, PERSON)).refused).toContain("changes nothing");
+    expect((await tool("update", { slug: "ex", sandbox: false }, PERSON)).refused).toContain("only applies to bundles");
+    await tool("update", { slug: "ex", title: "New", expires: "7d" }, PERSON);
+    const [write] = await waiting();
+    expect(write!.body).toContain("title: Old → New");
+    expect(write!.body).toContain("expires: never → in 7d");
   });
 });
 

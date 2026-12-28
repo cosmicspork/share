@@ -48,10 +48,9 @@ built files.
 `https://go-admin.joshbowen.net/mcp` serves MCP over streamable HTTP, behind
 the same Access check as the API, and not on the public host. Its tools are
 `list`, `show`, `publish_bundle`, `publish_paste`, `publish_link`, `update` and
-`delete`, as in the [Tracon plugin](#agent-tools), except that content is always
-sent in the call: nothing is read from a machine's disk. A request is at most
-16 MiB, so publish a larger bundle with the CLI. There are no sessions and no
-event stream.
+`delete`. Content is always sent in the call: nothing is read from a machine's
+disk. A request is at most 16 MiB, so publish a larger bundle with the CLI.
+There are no sessions and no event stream.
 
 Everything published is public, and an MCP client may run a tool without asking
 anyone. So a write runs at once only when it comes from the service token named
@@ -90,9 +89,9 @@ This guards `/mcp` only. A service token that can reach `/mcp` can also call
    TOKEN = "xxxxxxxx"
    ```
 
-4. Remove the share plugin, since a plugin and a server can't share a name. In a
-   mesh, `tracon plugin rm share` on a node that holds the operator key removes it
-   from every node.
+4. If the node still has the old share plugin, remove it, since a plugin and a
+   server can't share a name. In a mesh, `tracon plugin rm share` on a node that
+   holds the operator key removes it from every node.
 5. Add to each node's `node.toml` (`headers` needs Tracon 0.82 or later):
 
    ```toml
@@ -107,97 +106,7 @@ This guards `/mcp` only. A service token that can reach `/mcp` can also call
 
    The tools keep their names, such as `share__list`. Keep every write under
    `ask`: share doesn't ask again for this token. The cards show the call's exact
-   arguments in place of the plugin's preview.
-
-## Tracon plugin
-
-The same page runs inside a [Tracon](https://github.com/cosmicspork/tracon)
-node, under Plugins. The node serves the page itself and hands its `api/`
-requests to `share serve` (the CLI binary, started by the node), which passes
-each one to the admin host with an Access service token the node lends to that
-one request. The token lives in the node's credential store, not in the
-plugin's environment or on disk.
-
-```toml
-# share.toml, mode 600, then: tracon credential import share.toml
-[credentials.share]
-channels = ["personal"]
-[credentials.share.env]
-CF_ACCESS_CLIENT_ID = "xxxxxxxx.access"
-CF_ACCESS_CLIENT_SECRET = "xxxxxxxx"
-# SHARE_ADMIN_URL = "http://127.0.0.1:8787"   # another admin host, e.g. `just dev`
-```
-
-```sh
-tracon plugin add cosmicspork/share --channel personal   # then allow its install card
-```
-
-Framed by the node the page cannot be installed or open a new tab, so there it
-has no Open button. Where the node's frame does not let a page write the
-clipboard, the page shows the URL to copy by hand instead. Uploading a file over
-1 MiB needs Tracon 0.65 or later, whose page request limit is 16 MiB. `just plugin-pack` builds the archive for this machine;
-`tracon plugin add ./dist/share-<version>-<target>.tar.gz` installs that build
-on a scratch node.
-
-### Agent tools
-
-Under a node, agents get share's tools too, mostly to make something reachable
-outside Tracon: a report or page as a public bundle, a paste, a short link.
-
-| Tool | What it does |
-| ---- | ------------ |
-| `share__list`, `share__show` | Read the library: kind, public URL, title, size, expiry. Answer at once. |
-| `share__publish_bundle` | Publish a static site, with `index.html` at the root, from files written in the call (text as written, binary as base64) or [read from the node's host](#publishing-files-from-the-nodes-host). |
-| `share__publish_paste` | Publish text or Markdown, written in the call or read from a file on the node's host. |
-| `share__publish_link` | Publish a short link to an `http(s)` URL. |
-| `share__update` | Change a title, expiry (`"never"` clears it) or a bundle's sandbox. |
-| `share__delete` | Delete an item. |
-
-Every write is `consequential` in the manifest, so the node asks the operator on a
-card for each call, and no allow rule skips that. The card shows share's preview:
-that the result is public, the URL it lands at, what it replaces (a taken slug is
-refused unless the call says `replace`), the bundle's files and the start of its
-`index.html`, or the fields an update changes. The approved call is applied
-against that preview: if the item at the slug changed after the card was shown,
-nothing is written and the call fails as stale. `share serve` also refuses any
-write whose caller context carries no approval. Each call is made with the
-credential lent to it, as the page's requests are.
-
-The manifest declares each tool's `description` and `input_schema`, so the node
-lists the tools without starting share. That needs Tracon 0.69 or later.
-
-### Publishing files from the node's host
-
-Writing every file into a call does not scale past a few kilobytes: a mockup
-with embedded fonts is hundreds of kilobytes of base64 to retype. So
-`publish_bundle` also takes a file by path (`files[].source_path` in place of
-`content`) or a whole directory (`source_dir`, every regular file under it at
-its relative path, skipping dotfiles and symlinks as the CLI does), and
-`publish_paste` takes `source_path` in place of `content`.
-
-A path names a file on the machine `share serve` runs on, not in the caller's
-sandbox, and what it publishes is public. So it is off until the operator lists
-the directories it may read from, in the plugin's `plugin.toml` in the
-channel's data directory (`<state>/plugins/data/share/<channel>/plugin.toml`,
-read at each call, so no restart is needed):
-
-```toml
-publish_roots = ["/home/me/src", "/tmp/claude-1000"]
-```
-
-With none listed, or the file unreadable, a path is refused and the refusal
-names the setting. A path is accepted only once symlinks and `..` are resolved
-and it lies under a root; a symlink out of a root, a directory where a file is
-wanted, a FIFO or a device is refused, and a bundle's limits are checked
-against the files' sizes before any is read.
-
-The card lists each file read from the host with its source path, size and
-SHA-256, and the preview token carries one digest over them all. The approved
-call reads the files once more, checks that digest, and uploads exactly the
-bytes it checked; if a file changed, appeared or went away since the card was
-shown, nothing is published and the call fails as stale, so the agent asks
-again for a fresh card. A call that names a path but whose approval carries no
-preview token (a node that skipped the preview) is refused.
+   arguments.
 
 ## CLI
 
@@ -357,11 +266,10 @@ wrangler also needs Node.
 just            # list recipes
 just dev        # build the page, then a local Worker on http://localhost:8787
 just dev-spa    # the page alone on Vite, rebuilt as you edit, using `just dev` for its API
-just build-spa  # spa/dist, which the Worker serves and the plugin ships
+just build-spa  # spa/dist, which the Worker serves
 just test       # the Worker (vitest, in the Workers runtime), the CLI and the page
 just check      # typecheck the Worker, the CLI and the page
 just build-cli  # dist/share
-just plugin-pack  # dist/share-<version>-<target>.tar.gz, the Tracon plugin archive
 just migrate    # apply D1 migrations to production (--local for the dev database)
 just deploy     # break-glass: check, test, migrate, deploy
 ```
@@ -383,12 +291,9 @@ src/content.ts      the content host (imports nothing from src/admin)
 src/admin/          Access verification, request checks, API, MCP, serving the page
 spa/                the admin page (Svelte), with its own package.json
 src/shared/         slugs, paths, limits, storage and cleanup used by both;
-                    tools.ts is the agent tools, for /mcp and the plugin
+                    tools.ts is the agent tools
 migrations/         D1 schema
-cli/                the share CLI; client.ts is the reusable HTTP client,
-                    serve.ts and contract.ts the Tracon plugin's process,
-                    tools.ts its tools over sources.ts, files read from its host
-tracon-plugin.toml  the plugin's manifest
+cli/                the share CLI; client.ts is the reusable HTTP client
 test/               vitest suite
 ```
 
@@ -406,9 +311,9 @@ whatever its commit type. Pull requests run `ci.yml` instead (`title`, `spa`,
 `worker`) and never deploy. Actions are pinned by commit SHA and Dependabot
 proposes updates monthly.
 
-The CLI and the plugin are versioned separately by `release.yml`:
+The CLI is versioned separately by `release.yml`:
 [release-please](https://github.com/googleapis/release-please) keeps a release
-PR open from the conventional-commit history, and merging it tags the release
-and attaches the plugin archive for each target with `checksums.txt`. PRs are
+PR open from the conventional-commit history, and merging it tags the release.
+Nothing is attached to it: build the CLI with `just build-cli`. PRs are
 squash-merged with the PR title as the commit subject, so the title has to be
 a conventional-commit subject; the `title` job checks it.

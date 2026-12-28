@@ -12,9 +12,9 @@ export interface Config {
 export const DEFAULT_ADMIN_URL = "https://go-admin.joshbowen.net";
 
 /**
- * Where the config file lives, or undefined when there is nowhere to look: a
- * Tracon node can start `share serve` with no HOME and a uid that has no
- * passwd entry (a container), where `homedir()` throws.
+ * Where the config file lives, or undefined when there is nowhere to look: in
+ * a container with no HOME and a uid that has no passwd entry, `homedir()`
+ * throws.
  */
 export function configPath(
   env: Record<string, string | undefined> = process.env,

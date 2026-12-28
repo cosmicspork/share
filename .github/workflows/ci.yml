@@ -57,8 +57,8 @@ jobs:
       - run: bun test
       - run: bun run build
 
-  # The Worker and the CLI. The Worker serves the built page and the plugin
-  # archive ships it, so the page is built before either is tested.
+  # The Worker and the CLI. The Worker serves the built page, so the
+  # page is built before either is tested.
   worker:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -69,7 +69,5 @@ jobs:
       - run: bun run build:spa
       - run: bun run typecheck
       - run: bun run test
-      # Neither is deployed, but a commit that breaks the CLI's build or the
-      # plugin archive should fail here.
+      # Not deployed, but a commit that breaks the CLI's build should fail here.
       - run: bun run build:cli
-      - run: scripts/plugin-pack.sh x86_64-unknown-linux-gnu

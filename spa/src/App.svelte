@@ -1,6 +1,5 @@
 <script lang="ts">
   import { Empty, LoadGate, Row, Segmented, SideButton } from '@tracon/ui/svelte';
-  import { framed } from '@tracon/ui';
   import { onMount } from 'svelte';
   import Fab from './Fab.svelte';
   import ItemEditor from './ItemEditor.svelte';
@@ -44,9 +43,7 @@
 
   async function load() {
     try {
-      // Inside Tracon the page calls with a service token, which cannot
-      // approve a write, so what waits is shown only on the admin host.
-      [items, waiting] = await Promise.all([share.list(), framed ? [] : share.pending()]);
+      [items, waiting] = await Promise.all([share.list(), share.pending()]);
       status = { loaded: true, error: null };
     } catch (e) {
       status = { loaded: status.loaded, error: explain(e) };
@@ -62,12 +59,10 @@
   onMount(() => {
     void load();
     // Opened from another app's share sheet (the manifest's share_target).
-    if (!framed) {
-      const url = sharedUrl(window.location.search);
-      if (url) {
-        creating = { kind: 'link', prefill: { url } };
-        window.history.replaceState(null, '', window.location.pathname);
-      }
+    const url = sharedUrl(window.location.search);
+    if (url) {
+      creating = { kind: 'link', prefill: { url } };
+      window.history.replaceState(null, '', window.location.pathname);
     }
   });
 
@@ -162,13 +157,12 @@
   {:else}
     <div class="phead">
       <div class="h4">
-        {#if !framed}share{:else}Items{/if}
+        share
         <b>{host ? `${host} · ` : ''}{shown.length === items.length ? count(items.length, 'item') : `${shown.length} of ${count(items.length, 'item')}`}</b>
       </div>
       <span class="grow"></span>
-      <!-- Framed, Tracon's navigation mark takes the corner the floating + sits in,
-           so "New" is the way to make something at every width. -->
-      <button class="btn p" class:wide-only={!framed} type="button" onclick={() => start('bundle')}>New</button>
+      <!-- On a narrow screen the floating + takes its place. -->
+      <button class="btn p wide-only" type="button" onclick={() => start('bundle')}>New</button>
     </div>
 
     <div class="toolbar filters">
@@ -209,9 +203,7 @@
                 </span>
                 {#snippet actions()}
                   <SideButton label="Copy the URL of {item.slug}" onclick={() => announce(`/${item.slug}`, item.url)}>copy</SideButton>
-                  {#if !framed}
-                    <a class="side" href={item.url} target="_blank" rel="noreferrer" aria-label="Open {item.slug} in a new tab">open</a>
-                  {/if}
+                  <a class="side" href={item.url} target="_blank" rel="noreferrer" aria-label="Open {item.slug} in a new tab">open</a>
                 {/snippet}
               </Row>
               {#if openSlug === item.slug}
@@ -229,6 +221,6 @@
       {/if}
     </LoadGate>
 
-    {#if !framed}<Fab onpick={(kind) => start(kind)} />{/if}
+    <Fab onpick={(kind) => start(kind)} />
   {/if}
 </main>
