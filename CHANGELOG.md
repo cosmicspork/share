@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/cosmicspork/share/compare/v1.5.0...v2.0.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* drop the Tracon plugin ([#45](https://github.com/cosmicspork/share/issues/45))
+
+### Features
+
+* drop the Tracon plugin ([#45](https://github.com/cosmicspork/share/issues/45)) ([ab05844](https://github.com/cosmicspork/share/commit/ab05844bc6a7adcf29d53db0f07d8f6a103d2763))
+
 ## [1.5.0](https://github.com/cosmicspork/share/compare/v1.4.2...v1.5.0) (2026-12-25)
 
 
