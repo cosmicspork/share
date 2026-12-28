@@ -11,7 +11,7 @@
 import { ShareError } from "../../cli/client";
 import type { Env } from "../env";
 import { MAX_MCP_BYTES } from "../shared/limits";
-import { call, preview, ToolError, WORKER_TOOLS, WRITES } from "../shared/tools";
+import { call, preview, ToolError, TOOLS, WRITES } from "../shared/tools";
 import type { Identity } from "./auth";
 import { localClient } from "./client";
 import { error, json } from "./http";
@@ -78,10 +78,10 @@ export async function handleMcp(req: Request, env: Env, who: Identity): Promise<
     case "ping":
       return answer({});
     case "tools/list":
-      return answer({ tools: WORKER_TOOLS });
+      return answer({ tools: TOOLS });
     case "tools/call": {
       const name = message.params?.name;
-      if (typeof name !== "string" || !WORKER_TOOLS.some((t) => t.name === name)) {
+      if (typeof name !== "string" || !TOOLS.some((t) => t.name === name)) {
         return rpcError(message.id, -32602, `share has no tool ${String(name)}`);
       }
       const args = message.params?.arguments ?? {};

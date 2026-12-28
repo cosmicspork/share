@@ -6,14 +6,7 @@
       "package-name": "share",
       "changelog-path": "CHANGELOG.md",
       "include-component-in-tag": false,
-      "bump-minor-pre-major": true,
-      "extra-files": [
-        {
-          "type": "toml",
-          "path": "tracon-plugin.toml",
-          "jsonpath": "$.version"
-        }
-      ]
+      "bump-minor-pre-major": true
     }
   }
 }

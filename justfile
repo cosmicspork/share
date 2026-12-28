@@ -10,7 +10,7 @@ dev: build-spa (migrate "--local")
 dev-spa:
     cd spa && bun install --frozen-lockfile && bun run dev
 
-# Build the admin page into spa/dist, which the Worker serves and the plugin ships
+# Build the admin page into spa/dist, which the Worker serves
 build-spa:
     cd spa && bun install --frozen-lockfile && bun run build
 
@@ -29,10 +29,6 @@ check:
 # Compile the CLI into a single binary at dist/share
 build-cli:
     bun build --compile cli/main.ts --outfile dist/share
-
-# Build the Tracon plugin archive into dist/, for this machine or a named target
-plugin-pack target="": build-spa
-    scripts/plugin-pack.sh {{target}}
 
 # Apply D1 migrations: `just migrate` for production, `just migrate --local` for dev
 migrate target="--remote":

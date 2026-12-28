@@ -6,13 +6,10 @@
    waiting on you (a slug that would be overwritten), red (--crit) refusal and
    failure, and surfaces step up by --s1..--s3, never by an outline. */
 
-/* The page owns the frame it is in: its own padding, no margin. */
 main {
   max-width: 1000px;
   margin: 0 auto;
-  /* The bottom adds Tracon's inset for its navigation mark when framed (the
-     .page-end padding, on top of the page's own); 0 standalone. */
-  padding: 20px 24px calc(96px + var(--tracon-inset-bottom, 0px));
+  padding: 20px 24px 96px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -134,7 +131,7 @@ main {
 
 .wide-only { display: flex; }
 @media (max-width: 700px) {
-  main { padding: 16px 16px calc(112px + var(--tracon-inset-bottom, 0px)); }
+  main { padding: 16px 16px 112px; }
   .wide-only { display: none; }
   .filters .segmented { display: flex; flex: 1 1 100%; }
   .filters .segmented button { flex: 1; padding-inline: 4px; }

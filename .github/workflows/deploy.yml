@@ -1,7 +1,7 @@
 name: deploy
 
 # Every push to main deploys the Worker, whatever the commit's type: the
-# release workflow versions the CLI and the Tracon plugin, not this. Pull
+# release workflow versions the CLI, not this. Pull
 # requests are tested by ci.yml and never reach here.
 on:
   push:

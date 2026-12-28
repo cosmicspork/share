@@ -23,8 +23,7 @@ function fontLicences(): Plugin {
 
 export default defineConfig({
   plugins: [svelte(), fontLicences()],
-  // Relative URLs throughout: the admin host serves the page at `/`, and a
-  // Tracon node serves it under `/t/<token>/`.
+  // Relative URLs throughout, as the page's API client and manifest use.
   base: './',
   build: { outDir: 'dist', emptyOutDir: true },
   server: {

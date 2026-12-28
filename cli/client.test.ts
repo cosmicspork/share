@@ -16,9 +16,3 @@ test("names the client in X-Share-Client, cli by default", async () => {
   await new ShareClient({ adminUrl: ".", client: "ui", fetch }).list();
   expect(sent.map((h) => h["X-Share-Client"])).toEqual(["cli", "ui"]);
 });
-
-test("sends no X-Share-Client when client is null", async () => {
-  const { sent, fetch } = recording();
-  await new ShareClient({ adminUrl: ".", client: null, fetch }).list();
-  expect(Object.keys(sent[0]!)).not.toContain("X-Share-Client");
-});
