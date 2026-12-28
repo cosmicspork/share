@@ -72,32 +72,35 @@ This guards `/mcp` only. A service token that can reach `/mcp` can also call
 
 1. In Zero Trust, create a service token for the node and include it in the admin
    application's **Service Auth** policy.
-2. A Tracon `[[mcp_server]]` sends one header, so let Access read the token from
-   one: set `read_service_tokens_from_header` to `Authorization` on the
-   application, [through the API][single-header]. The two-header form the CLI uses
-   keeps working.
-3. Set `TRACON_CLIENT_ID` in `wrangler.jsonc` to the token's client id, and deploy.
+2. Set `TRACON_CLIENT_ID` in `wrangler.jsonc` to the token's client id, and deploy.
    The id is not a secret.
-4. Store the token on the node, as the JSON that header carries:
+3. Store the token on the node as two credentials, one for each header the CLI
+   sends too:
 
    ```toml
    # share-mcp.toml, mode 600, then: tracon credential import share-mcp.toml
-   [credentials.share-mcp]
+   [credentials.share-mcp-id]
    channels = ["personal"]
-   [credentials.share-mcp.env]
-   TOKEN = '{"cf-access-client-id": "xxxxxxxx.access", "cf-access-client-secret": "xxxxxxxx"}'
+   [credentials.share-mcp-id.env]
+   TOKEN = "xxxxxxxx.access"
+
+   [credentials.share-mcp-secret]
+   channels = ["personal"]
+   [credentials.share-mcp-secret.env]
+   TOKEN = "xxxxxxxx"
    ```
 
-5. Remove the share plugin, since a plugin and a server can't share a name, and
-   add to `node.toml`:
+4. Remove the share plugin, since a plugin and a server can't share a name. In a
+   mesh, `tracon plugin rm share` on a node that holds the operator key removes it
+   from every node.
+5. Add to each node's `node.toml` (`headers` needs Tracon 0.82 or later):
 
    ```toml
    [[mcp_server]]
    name = "share"
    url = "https://go-admin.joshbowen.net/mcp"
    channels = ["personal"]
-   credential = "share-mcp"
-   header = "Authorization"
+   headers = { "CF-Access-Client-Id" = "share-mcp-id", "CF-Access-Client-Secret" = "share-mcp-secret" }
    allow = ["list", "show"]
    ask = ["publish_*", "update", "delete"]
    ```
@@ -105,8 +108,6 @@ This guards `/mcp` only. A service token that can reach `/mcp` can also call
    The tools keep their names, such as `share__list`. Keep every write under
    `ask`: share doesn't ask again for this token. The cards show the call's exact
    arguments in place of the plugin's preview.
-
-[single-header]: https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/#authenticate-with-a-single-header
 
 ## Tracon plugin
 
