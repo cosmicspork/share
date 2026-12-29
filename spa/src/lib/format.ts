@@ -50,5 +50,11 @@ export function fromNow(at: Date, now = Date.now()): string {
   return seconds >= 0 ? `in ${span}` : `${span} ago`;
 }
 
+/** How long ago something was done. A clock a little ahead of this one is not the future. */
+export function ago(iso: string, now = Date.now()): string {
+  const at = new Date(iso);
+  return now - at.getTime() < 10_000 ? 'just now' : fromNow(at, now);
+}
+
 /** The Sandboxed toggle's hint, the same on the new-bundle form and the editor. */
 export const SANDBOX_HINT = "Scripts can't use cookies or localStorage, or read the bundle's own files with fetch. Turn off only for pages you wrote.";
