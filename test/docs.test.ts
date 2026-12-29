@@ -14,6 +14,8 @@ const HOME = { common_name: "home.access" };
 const MAC = { common_name: "mac.access" };
 const BOTH = { common_name: "both.access" };
 const STRANGER = { common_name: "other.access" };
+/** Where HOME is the node that asks before it calls, so its writes run at once. */
+const ASKED = { ...env, TRACON_CLIENT_ID: "home.access" };
 
 const as = async (claims: Claims) => ({ "Cf-Access-Jwt-Assertion": await accessToken({ claims }) });
 const api = async (op: string, args: object = {}, claims: Claims = PERSON, space = "personal") => admin("POST", `/api/docs/${space}/${op}`, args, await as(claims));
@@ -23,7 +25,7 @@ async function rpc(method: string, params: unknown, claims: Claims = HOME, path 
   const init = { method: "POST", headers: { ...(await as(claims)), "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) };
   return worker.fetch(new Request(ADMIN + path, init), e);
 }
-async function tool(name: string, args: object = {}, claims?: Claims, path?: string, e = env): Promise<any> {
+async function tool(name: string, args: object = {}, claims?: Claims, path?: string, e: typeof env = ASKED): Promise<any> {
   const { result, error } = (await (await rpc("tools/call", { name, arguments: args }, claims, path, e)).json()) as any;
   if (error) throw new Error(error.message);
   return result.isError ? { refused: result.content[0].text } : JSON.parse(result.content[0].text);
@@ -192,7 +194,7 @@ describe("publishing", () => {
   it("is the only way anything reaches the public host", async () => {
     await doc("write", { slug: "note-p", body: "# Title\n\nxyzzy" });
     const paths = ["/note-p", "/note-p/", "/note-p/raw", "/docs/personal/note-p", "/docs/personal/note-p/", "/personal/note-p", "/api/docs/personal/read", "/api/docs/personal/list", "/mcp/personal", "/api/pending"];
-    await tool("doc_publish", { slug: "note-p" });
+    await tool("doc_publish", { slug: "note-p" }, HOME, "/mcp", env);
     for (const path of paths) {
       for (const method of ["GET", "HEAD", "POST"]) {
         const res = await send(CONTENT + path, { method, headers: await as(PERSON) });
@@ -236,7 +238,7 @@ describe("publishing", () => {
 
   it("waits for a person when an agent asks, and shows only a person what it holds", async () => {
     await doc("write", { slug: "note-p", body: "# Plans\n\nxyzzy" });
-    const { id, state } = await tool("doc_publish", { slug: "note-p", public_slug: "plans", space: "work" });
+    const { id, state } = await tool("doc_publish", { slug: "note-p", public_slug: "plans", space: "work", held: { space: "work", by: "operator" } }, HOME, "/mcp", env);
     expect(state).toBe("pending");
     const waiting = async (claims: Claims) => (await ok(admin("GET", "/api/pending", undefined, await as(claims)))).pending;
     expect((await waiting(PERSON))[0]).toMatchObject({ id, caller: "home.access" });
@@ -250,7 +252,7 @@ describe("publishing", () => {
 
   it("publishes nothing when the document changed after it was asked for", async () => {
     const { hash } = await doc("write", { slug: "note-p", body: "shown" });
-    const { id } = await tool("doc_publish", { slug: "note-p", public_slug: "p" });
+    const { id } = await tool("doc_publish", { slug: "note-p", public_slug: "p" }, HOME, "/mcp", env);
     await doc("write", { slug: "note-p", body: "not shown", if_hash: hash });
     expect(await errorCode(admin("POST", `/api/pending/${id}/approve`))).toBe("stale");
     expect((await send(`${CONTENT}/p`)).status).toBe(404);
@@ -258,8 +260,69 @@ describe("publishing", () => {
 
   it("runs at once for the node that asks first", async () => {
     await doc("write", { slug: "note-p", body: "hi" });
-    const made = await tool("doc_publish", { slug: "note-p" }, HOME, "/mcp", { ...env, TRACON_CLIENT_ID: "home.access" });
+    const made = await tool("doc_publish", { slug: "note-p" });
     expect(await (await send(`${made.url}/raw`)).text()).toBe("hi");
+  });
+});
+
+describe("an agent's write", () => {
+  const approve = (id: string) => admin("POST", `/api/pending/${id}/approve`);
+  const ask = (name: string, args: object, claims: Claims = HOME, path = "/mcp") => tool(name, args, claims, path, env);
+
+  it("changes nothing until a person approves it, whichever it is", async () => {
+    const created = await ask("doc_write", { slug: "note-q", body: "# Quokka", held: { space: "work", by: "operator" } });
+    expect(created).toMatchObject({ state: "pending", would: "create Personal document note-q" });
+    expect((await api("read", { slug: "note-q" })).status).toBe(404);
+    await ok(approve(created.id));
+    const { hash, created_by } = await doc("read", { slug: "note-q" });
+    expect(created_by).toBe("agent:home");
+    expect((await doc("list", {}, "work")).docs).toEqual([]);
+
+    const edit = await ask("doc_edit", { slug: "note-q", if_hash: hash, edits: [{ old_str: "Quokka", new_str: "Quoll" }] });
+    const [held] = (await ok(admin("GET", "/api/pending"))).pending;
+    for (const s of ["Quokka", "Quoll"]) expect(held.body).toContain(s);
+    expect((await doc("read", { slug: "note-q" })).hash).toBe(hash);
+    await ok(approve(edit.id));
+    expect((await doc("read", { slug: "note-q" })).body).toBe("# Quoll");
+
+    await ok(approve((await ask("doc_archive", { slug: "note-q", archived: true })).id));
+    expect((await doc("read", { slug: "note-q" })).archived).toBe(true);
+    // A person's own MCP client is an agent too.
+    const gone = await ask("doc_delete", { slug: "note-q" }, PERSON, "/mcp/personal");
+    expect((await api("read", { slug: "note-q" })).status).toBe(200);
+    await ok(approve(gone.id));
+    expect((await api("read", { slug: "note-q" })).status).toBe(404);
+  });
+
+  it("is dropped if the document changed, appeared or went meanwhile", async () => {
+    await doc("write", { slug: "note-s", body: "one" });
+    const over = await ask("doc_write", { slug: "note-s", body: "theirs" });
+    const fresh = await ask("doc_write", { slug: "note-t", body: "theirs" });
+    const del = await ask("doc_delete", { slug: "note-s" });
+    await doc("write", { slug: "note-s", body: "two" });
+    await doc("write", { slug: "note-t", body: "mine" });
+    for (const { id } of [over, fresh, del]) expect(await errorCode(approve(id))).toBe("stale");
+    expect([(await doc("read", { slug: "note-s" })).body, (await doc("read", { slug: "note-t" })).body]).toEqual(["two", "mine"]);
+  });
+
+  it("is refused at once when it could not be applied, and reads never wait", async () => {
+    const { hash } = await doc("write", { slug: "note-v", body: "v" });
+    expect((await ask("doc_write", { slug: "note-v", body: "x", if_hash: "old" })).refused).toContain("conflict");
+    expect((await ask("doc_edit", { slug: "note-v", if_hash: hash, edits: [{ old_str: "z", new_str: "y" }] })).refused).toContain("matches 0 times");
+    expect((await ask("doc_delete", { slug: "none" })).refused).toContain("not_found");
+    expect((await ask("doc_read", { slug: "note-v" })).body).toBe("v");
+    expect((await ask("doc_list", {})).docs).toHaveLength(1);
+    expect((await ask("doc_search", { query: "v" })).hits).toHaveLength(1);
+    expect((await ok(admin("GET", "/api/pending"))).pending).toEqual([]);
+  });
+
+  it("can't go around that through the API", async () => {
+    await doc("write", { slug: "note-v", body: "v" });
+    for (const op of ["write", "edit", "archive", "delete", "undelete", "import", "publish"]) {
+      const res = await api(op, { slug: "note-v", body: "x", archived: true }, HOME);
+      expect([res.status, await errorCode(res)], op).toEqual([403, "not_a_person"]);
+    }
+    expect((await ok(api("read", { slug: "note-v" }, HOME))).body).toBe("v");
   });
 });
 

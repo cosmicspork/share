@@ -66,11 +66,9 @@ files it (`guide-deploys` is a guide); the kinds are in
 You see them all. A service token gets only those that list it under `agents`,
 and one listed nowhere gets no documents; it can still publish.
 
-`share docs import <dir>` brings a folder in: `<slug>.md`, `<slug>.html`, and
-archived ones under `archive/`, as `tracon doc export <dir>` writes Markdown.
-Run again, it follows changes to the files, but leaves alone a document written
-or deleted in share since, unless given `--replace`. `--dry-run` says what it
-would do. The CLI's service token has to be listed under the space while it runs.
+Agents read documents freely, and every write they ask for is put to you first:
+see [MCP](#mcp). A service token can also read them over `/api`, and change
+nothing there.
 
 ## MCP
 
@@ -84,8 +82,8 @@ There are no sessions and no event stream.
 
 The document tools work in one space. A service token with one space gets them at
 `/mcp`. Anyone else, you included, names the space in the URL: `/mcp/personal`.
-They run at once, since each can be undone, except `doc_publish`, which is held
-as the other public writes are.
+`doc_list`, `doc_search` and `doc_read` run at once; the rest are held as the
+public writes are.
 
 Everything published is public, and an MCP client may run a tool without asking
 anyone. So a write runs at once only when it comes from the service token named
@@ -99,8 +97,8 @@ admin page:
   item has changed since, nothing is written and the request is dropped.
 - At most 50 writes wait at a time, and each is dropped after 7 days.
 
-This guards `/mcp` only. A service token that can reach `/mcp` can also call
-`/api`, which asks nobody, so give one only to a client you trust with that.
+For what is published, this guards `/mcp` only. A service token that can reach
+`/mcp` can also publish through `/api`, which asks nobody, so give one only to a client you trust with that.
 
 ### Connecting Tracon
 
@@ -135,12 +133,9 @@ This guards `/mcp` only. A service token that can reach `/mcp` can also call
    url = "https://go-admin.joshbowen.net/mcp"
    channels = ["personal"]
    headers = { "CF-Access-Client-Id" = "share-mcp-id", "CF-Access-Client-Secret" = "share-mcp-secret" }
-   allow = ["list", "show"]
-   ask = ["publish_*", "update", "delete", "doc_publish"]
+   allow = ["list", "show", "doc_list", "doc_search", "doc_read"]
+   ask = ["publish_*", "update", "delete", "doc_write", "doc_edit", "doc_archive", "doc_delete", "doc_publish"]
    ```
-
-   For the documents, also allow `doc_list`, `doc_search` and `doc_read`, and put
-   `doc_write`, `doc_edit`, `doc_archive` and `doc_delete` under `allow` or `ask`.
 
    The tools keep their names, such as `share__list`. Keep every write under
    `ask`: share doesn't ask again for this token. The cards show the call's exact
@@ -156,7 +151,6 @@ share link https://github.com/cosmicspork gh
 share ls [--kind bundle|paste|link]
 share rm <slug>
 share open <slug>
-share docs import <dir> [--space personal] [--dry-run] [--replace]
 ```
 
 Flags: `--slug`, `--title`, `--expires 7d` (`s`, `m`, `h`, `d`, `w`),
@@ -223,9 +217,9 @@ Common fields: `slug`, `title`, `replace`, and either `expires_in` (seconds or
 
 A document `<op>` is a tool's name without `doc_`, with the same arguments, and
 also `history` (`slug`), `revision` (`slug`, `version`), `undelete` (`slug`),
-`list` with `deleted`, and `import`. `publish` is for a signed-in person only.
-`GET /api/pending` leaves out held `doc_publish` calls for a service token, since
-they quote the document.
+`list` with `deleted`, and `import`. Those that change something are for a
+signed-in person only. `GET /api/pending` leaves out held document writes for a
+service token, since they quote the document.
 
 Every write needs `Content-Type: application/json` or an `X-Share-Client`
 header (any value). With a service token:

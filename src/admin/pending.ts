@@ -11,7 +11,7 @@ import type { PendingWrite } from "../shared/api-types";
 import { MAX_PENDING } from "../shared/limits";
 import { pendingKey } from "../shared/storage";
 import { call, type Preview, STALE, ToolError } from "../shared/tools";
-import { DOC_PUBLISH, publishHeld } from "./docs";
+import { isDocTool, runHeldDoc } from "./docs";
 import { type ShareClient, ShareError } from "../../cli/client";
 import { ApiError } from "./http";
 
@@ -106,7 +106,7 @@ export async function approve(env: Env, client: ShareClient, id: string): Promis
   }
   try {
     const args = (await stored.json()) as Record<string, unknown>;
-    const result = row.tool === DOC_PUBLISH ? await publishHeld(env, args, row.token) : await call(client, row.tool, args, row.token ?? undefined);
+    const result = isDocTool(row.tool) ? await runHeldDoc(env, row.tool, args, row.token) : await call(client, row.tool, args, row.token ?? undefined);
     await remove(env, id);
     return result;
   } catch (e) {

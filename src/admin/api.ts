@@ -48,7 +48,7 @@ import {
 } from "../shared/storage";
 import type { Identity } from "./auth";
 import { localClient } from "./client";
-import { DOC_PUBLISH, docOp } from "./docs";
+import { docOp, isDocTool } from "./docs";
 import { ApiError, error, json } from "./http";
 import { approve, discard, listPending } from "./pending";
 import { enter, spacesOf } from "./spaces";
@@ -127,9 +127,9 @@ async function dispatch(req: Request, env: Env, pathname: string, who: Identity 
   }
   if (pathname === "/api/pending") {
     if (method === "GET") {
-      // A write that publishes a document quotes it, so only a person is shown it.
+      // A write to a document quotes it, so only a person is shown it.
       const all = await listPending(env);
-      return json({ pending: who?.service ? all.filter((w) => w.tool !== DOC_PUBLISH) : all });
+      return json({ pending: who?.service ? all.filter((w) => !isDocTool(w.tool)) : all });
     }
     throw methodNotAllowed();
   }

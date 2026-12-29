@@ -14,7 +14,7 @@ import { MAX_MCP_BYTES } from "../shared/limits";
 import { call, type Preview, preview, ToolError, TOOLS, WRITES } from "../shared/tools";
 import type { Identity } from "./auth";
 import { localClient } from "./client";
-import { DOC_PUBLISH, DOC_TOOLS, docOp, isDocTool, previewPublish } from "./docs";
+import { DOC_TOOLS, DOC_WRITES, docOp, heldArgs, isDocTool, previewDoc } from "./docs";
 import { ApiError, error, json } from "./http";
 import { hold } from "./pending";
 import { type Caller, enter, spacesOf } from "./spaces";
@@ -132,11 +132,10 @@ async function run(env: Env, who: Identity, name: string, args: Record<string, u
   return wait(env, who, name, args, await preview(client, name, args));
 }
 
-/** A document tool. All but publishing stay private and can be undone, so they run at once. */
+/** A document tool: a read runs, and a write waits as a public one does. */
 async function runDoc(env: Env, who: Identity, caller: Caller, name: string, args: Record<string, unknown>): Promise<unknown> {
-  if (name !== DOC_PUBLISH || asksFirst(env, who)) return docOp(env, caller, name.slice("doc_".length), args, "agent");
-  // The space is the caller's, whatever the arguments say it is.
-  return wait(env, who, name, { ...args, space: caller.space }, await previewPublish(env, caller.space, args));
+  if (!DOC_WRITES.has(name) || asksFirst(env, who)) return docOp(env, caller, name.slice("doc_".length), args, "agent");
+  return wait(env, who, name, heldArgs(caller, args), await previewDoc(env, caller.space, name, args));
 }
 
 async function wait(env: Env, who: Identity, tool: string, args: Record<string, unknown>, shown: Preview): Promise<unknown> {

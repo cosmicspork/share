@@ -5,7 +5,6 @@ import { parseDuration } from "../src/shared/duration";
 import { KINDS } from "../src/shared/kinds";
 import { type CommonOptions, type Item, type Kind, ShareClient, ShareError } from "./client";
 import { configPath, loadConfig } from "./config";
-import { importDocs } from "./docs";
 import { collectBundle } from "./files";
 
 const USAGE = `usage:
@@ -15,9 +14,6 @@ const USAGE = `usage:
   share ls [--kind bundle|paste|link]
   share rm <slug>
   share open <slug>
-  share docs import <dir> [--space personal] [--dry-run] [--replace]
-                                     bring in private documents: <slug>.md and
-                                     <slug>.html, and archived ones in archive/
 
 options:
   --slug <slug>      use this slug instead of a random one
@@ -60,8 +56,6 @@ async function main(argv: string[]): Promise<void> {
         "no-sandbox": { type: "boolean" },
         type: { type: "string" },
         kind: { type: "string" },
-        space: { type: "string" },
-        "dry-run": { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -91,13 +85,6 @@ async function main(argv: string[]): Promise<void> {
   const expectArgs = (min: number, max: number) => {
     if (args.length < min || args.length > max) throw new UsageError(`wrong number of arguments for "${command}"`);
   };
-  // Only this, so that a folder named docs is still published by `share docs`.
-  if (command === "docs" && args[0] === "import") {
-    expectArgs(2, 2);
-    const failed = await importDocs(client, args[1]!, { space: flags.space ?? "personal", dryRun: flags["dry-run"] ?? false, replace: flags.replace ?? false }, console.log);
-    if (failed) process.exitCode = 1;
-    return;
-  }
   const done = (item: Item) => console.log(item.url);
 
   switch (command) {

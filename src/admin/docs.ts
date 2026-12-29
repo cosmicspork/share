@@ -385,7 +385,6 @@ async function importOne(env: Env, who: Caller, args: Args) {
 
 // ---- publishing ------------------------------------------------------------
 
-export const DOC_PUBLISH = "doc_publish";
 
 interface Publishing {
   doc: DocRow;
@@ -408,8 +407,8 @@ async function publishing(env: Env, space: string, args: Args): Promise<Publishi
   return { doc, item, slug: item?.slug ?? asked, token: JSON.stringify({ hash: doc.hash, item: item && [item.slug, item.doc_hash, item.updated_at] }) };
 }
 
-/** What publishing would make public, for the operator to read. A pure read. */
-export async function previewPublish(env: Env, space: string, args: Args): Promise<Preview> {
+/** What publishing would make public. */
+async function previewPublish(env: Env, space: string, args: Args): Promise<Preview> {
   const { doc, item, slug, token } = await publishing(env, space, args);
   if (!item && slug && (await env.DB.prepare("SELECT 1 FROM items WHERE slug = ?").bind(slug).first())) {
     throw new ApiError(409, "slug_exists", `${slug} is taken`);
@@ -448,13 +447,70 @@ async function publish(env: Env, space: string, args: Args, token?: string | nul
   return { slug: made.slug, kind: made.kind, url: made.url, title: made.title, document: doc.slug, hash: doc.hash, expires_at: made.expires_at };
 }
 
-/** An approved doc_publish: `args.space` was set by ./mcp when it was held, not by who asked. */
-export const publishHeld = (env: Env, args: Args, token: string | null) => publish(env, String(args.space), args, token);
+// ---- writes that wait ------------------------------------------------------
+
+/** What a held write was decided on: the document as it stood, or that there was none. */
+const stateOf = (doc: DocRow | null): string => JSON.stringify(doc && doc.deleted_at === null ? { hash: doc.hash, archived: doc.archived } : null);
+
+/** What a write would do, for the operator to read before allowing it. A pure read, and it refuses what the write would. */
+export async function previewDoc(env: Env, space: string, name: string, args: Args): Promise<Preview> {
+  if (name === "doc_publish") return previewPublish(env, space, args);
+  const slug = slugOf(args);
+  const was = await find(env, space, slug);
+  const doc = was?.deleted_at === null ? was : null;
+  const ifHash = text(args, "if_hash");
+  if (!doc && (name !== "doc_write" || ifHash)) throw missing(slug);
+  if (doc && ifHash && doc.hash !== ifHash) throw changed(doc.hash);
+  const which = `${env.SPACES[space]!.label} document ${slug}`;
+  const named = doc ? `**${doc.title}** (\`${slug}\`)` : `\`${slug}\``;
+  const shown = (verb: string, ...body: string[]): Preview => ({ previewable: true, summary: `${verb} ${which}`, body: body.join("\n\n"), token: stateOf(was) });
+  switch (name) {
+    case "doc_write": {
+      const body = bodyOf(args);
+      const format = formatOf(args);
+      return shown(doc ? "replace" : "create", `${doc ? "Replaces" : "Creates"} the private document ${named}.${doc ? " Its present text is kept in its history." : ""}`, fenced(excerpt(body, 5000, 200_000), format));
+    }
+    case "doc_edit": {
+      if (!ifHash) throw bad("if_hash is required: pass the hash doc_read returned");
+      bodyOf({ body: applyEdits(doc!.body, args.edits) });
+      const edits = args.edits as { old_str: string; new_str: string }[];
+      return shown("edit", `Changes the private document ${named}. Its present text is kept in its history.`, ...edits.flatMap((e, i) => [`**Change ${i + 1}**, from:`, fenced(e.old_str), "to:", fenced(e.new_str)]));
+    }
+    case "doc_archive": {
+      const archived = flag(args, "archived");
+      if (archived === undefined) throw bad("archived is required: true to archive the document, false to restore it");
+      return shown(archived ? "archive" : "restore", archived ? `Archives ${named}: it can still be read, but is left out of lists and search.` : `Restores ${named} from the archive.`);
+    }
+    case "doc_delete":
+      return shown("delete", `Deletes ${named}. It can be brought back for 30 days.`);
+    default:
+      throw new ToolError(-32602, `${name} changes nothing to preview`);
+  }
+}
+
+/** The held arguments, with whose write it is. Set by ./mcp, over anything the caller put there. */
+export const heldArgs = (who: Caller, args: Args): Args => ({ ...args, held: { space: who.space, by: who.by } });
+
+/** Run an approved write, if the document is still as the operator was shown it. */
+export async function runHeldDoc(env: Env, name: string, args: Args, token: string | null): Promise<unknown> {
+  const { space, by } = args.held as { space: string; by: string };
+  if (name === "doc_publish") return publish(env, space, args, token);
+  const was = await find(env, space, slugOf(args));
+  if (stateOf(was) !== token) throw new ToolError(STALE, "the document changed since this was asked for; nothing was written");
+  // Pinned to that state, so a write that lands in between is refused too.
+  const pinned = was?.deleted_at === null ? { ...args, if_hash: was.hash } : args;
+  return docOp(env, { space, by, person: false }, name.slice("doc_".length), pinned, "agent");
+}
 
 // ---- the operations --------------------------------------------------------
 
+const READS: ReadonlySet<string> = new Set(["list", "search", "read", "history", "revision"]);
+
 /** One operation in the caller's space. */
 export async function docOp(env: Env, who: Caller, op: string, args: Args, via: "page" | "agent" = "page"): Promise<unknown> {
+  // An agent's write is put to the operator, by the node that sent it or by
+  // ./mcp. Nothing would ask here, so a service token only reads.
+  if (via === "page" && !who.person && !READS.has(op)) throw new ApiError(403, "not_a_person", "only a person signed in to the admin page can change documents here; an agent uses /mcp");
   switch (op) {
     case "list":
       return list(env, who.space, args);
@@ -479,8 +535,6 @@ export async function docOp(env: Env, who: Caller, op: string, args: Args, via: 
     case "import":
       return importOne(env, who, args);
     case "publish":
-      // Over /mcp it waits, or came from a node that asked first; here nothing would ask.
-      if (via === "page" && !who.person) throw new ApiError(403, "not_a_person", "only a person signed in to the admin page can publish a document here");
       return publish(env, who.space, args);
     default:
       throw new ApiError(404, "not_found", "not found");
@@ -513,14 +567,14 @@ export const DOC_TOOLS: ToolDefinition[] = [
   tool(
     "doc_write",
     `Create a private document, or replace one whole. It is Markdown, or with format html one self-contained page (styles, scripts and images inline: it can load nothing). The slug is <kind>-<name>, with kind one of ${DOC_KINDS.map((k) => `${k.kind} (${k.description})`).join(", ")}; anything else is filed as ${OTHER}. ` +
-      "Its title is its first # heading, or the page's <title>. The body it replaces is kept in its history. For a small change, doc_edit sends only what changes.",
+      "Its title is its first # heading, or the page's <title>. The body it replaces is kept in its history. For a small change, doc_edit sends only what changes. " + SIGN_OFF,
     { slug: SLUG, body: string("The whole document. At most 1 MiB."), format: { type: "string", enum: ["markdown", "html"], description: "markdown unless you say." }, if_hash: IF_HASH },
     ["slug", "body"],
     undoable,
   ),
   tool(
     "doc_edit",
-    "Change a private document by exact replacements. Each old_str must occur exactly once in the document as the edits before it left it. They apply in order, all or none.",
+    "Change a private document by exact replacements. Each old_str must occur exactly once in the document as the edits before it left it. They apply in order, all or none. " + SIGN_OFF,
     {
       slug: SLUG,
       if_hash: IF_HASH,
@@ -536,14 +590,14 @@ export const DOC_TOOLS: ToolDefinition[] = [
   ),
   tool(
     "doc_archive",
-    "Archive a private document that is done or superseded, or restore one. An archived document can still be read, but is left out of doc_list and doc_search.",
+    "Archive a private document that is done or superseded, or restore one. An archived document can still be read, but is left out of doc_list and doc_search. " + SIGN_OFF,
     { slug: SLUG, archived: { type: "boolean", description: "true to archive, false to restore." }, if_hash: IF_HASH },
     ["slug", "archived"],
     undoable,
   ),
-  tool("doc_delete", "Delete a private document. The operator can bring it back for 30 days. To retire a document, use doc_archive.", { slug: SLUG, if_hash: IF_HASH }, ["slug"], { ...undoable, destructiveHint: true }),
+  tool("doc_delete", "Delete a private document. The operator can bring it back for 30 days. To retire a document, use doc_archive. " + SIGN_OFF, { slug: SLUG, if_hash: IF_HASH }, ["slug"], { ...undoable, destructiveHint: true }),
   tool(
-    DOC_PUBLISH,
+    "doc_publish",
     "Publish a copy of a private document, as it is now, at a public URL anyone with the link can read. A Markdown document becomes a paste and an HTML one a bundle. Later edits stay private until it is published again, which updates the same URL. To take it down, delete the public item. " + SIGN_OFF,
     {
       slug: SLUG,
@@ -556,4 +610,5 @@ export const DOC_TOOLS: ToolDefinition[] = [
   ),
 ];
 
+export const DOC_WRITES: ReadonlySet<string> = new Set(DOC_TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name));
 export const isDocTool = (name: string): boolean => DOC_TOOLS.some((t) => t.name === name);
