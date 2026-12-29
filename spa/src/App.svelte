@@ -4,8 +4,7 @@
   import Fab from './Fab.svelte';
   import ItemEditor from './ItemEditor.svelte';
   import NewItem, { type Prefill } from './NewItem.svelte';
-  import Waiting from './Waiting.svelte';
-  import { explain, share, type Item, type Kind, type PendingWrite } from './lib/api';
+  import { explain, share, type Item, type Kind } from './lib/api';
   import { copy } from './lib/copy';
   import { bytes, count, fromNow } from './lib/format';
   import { sharedUrl } from './lib/shared-in';
@@ -23,7 +22,6 @@
   let status = $state({ loaded: false, error: null as string | null });
   let retrying = $state(false);
   let items = $state<Item[]>([]);
-  let waiting = $state<PendingWrite[]>([]);
   let filter = $state<Filter>('all');
   let query = $state('');
   let openSlug = $state<string | null>(null);
@@ -43,7 +41,7 @@
 
   async function load() {
     try {
-      [items, waiting] = await Promise.all([share.list(), share.pending()]);
+      items = await share.list();
       status = { loaded: true, error: null };
     } catch (e) {
       status = { loaded: status.loaded, error: explain(e) };
@@ -114,14 +112,6 @@
     notice = { tone: 'ok', text: `Deleted /${item.slug}` };
   }
 
-  function decided(write: PendingWrite, result: Item | { deleted: string } | null) {
-    waiting = waiting.filter((w) => w.id !== write.id);
-    if (result === null) notice = { tone: 'ok', text: 'Discarded. Nothing was changed.' };
-    else if ('deleted' in result) notice = { tone: 'ok', text: `Deleted /${result.deleted}` };
-    else void announce(write.tool === 'update' ? 'Updated' : 'Published', result.url);
-    if (result !== null) void load();
-  }
-
   function start(kind: Kind, prefill: Prefill = {}) {
     notice = null;
     creating = { kind, prefill };
@@ -170,16 +160,6 @@
       <input class="input grow" type="search" placeholder="Filter by slug, title or target" aria-label="Filter by slug, title or target" bind:value={query} />
     </div>
 
-    {#if waiting.length > 0}
-      <Waiting
-        writes={waiting}
-        ondone={decided}
-        onerror={(text, gone) => {
-          notice = { tone: 'crit', text };
-          if (gone) void load();
-        }}
-      />
-    {/if}
 
     <LoadGate {status} what="items" onretry={retry} {retrying}>
       {#if items.length === 0}

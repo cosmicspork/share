@@ -21,7 +21,3 @@ export const STALE_DRAFT_SECONDS = 24 * 60 * 60;
  * 128 MB. Larger sites are published with the CLI, a file at a time.
  */
 export const MAX_MCP_BYTES = 16 * MiB;
-
-/** How many writes may wait for the operator at once, and for how long. */
-export const MAX_PENDING = 50;
-export const PENDING_SECONDS = 7 * 24 * 60 * 60;

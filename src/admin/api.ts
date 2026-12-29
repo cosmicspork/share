@@ -10,9 +10,6 @@
 //   POST   /api/bundles                           { sandbox?, ...common }  -> { slug, version }
 //   PUT    /api/bundles/<slug>/<version>/files/<path>    raw file body
 //   POST   /api/bundles/<slug>/<version>/commit
-//   GET    /api/pending                           writes asked for over /mcp, oldest first
-//   POST   /api/pending/<id>/approve              run one; only for a person who signed in
-//   DELETE /api/pending/<id>                      discard one
 //   GET    /api/spaces                            the document spaces the caller may use
 //   POST   /api/docs/<space>/<op>                 private documents (./docs)
 //
@@ -47,10 +44,8 @@ import {
   pasteKey,
 } from "../shared/storage";
 import type { Identity } from "./auth";
-import { localClient } from "./client";
-import { docOp, isDocTool } from "./docs";
+import { docOp } from "./docs";
 import { ApiError, error, json } from "./http";
-import { approve, discard, listPending } from "./pending";
 import { enter, spacesOf } from "./spaces";
 
 /** Sent by the CLI and the admin page on requests that have no JSON body. */
@@ -124,27 +119,6 @@ async function dispatch(req: Request, env: Env, pathname: string, who: Identity 
     if (method !== "POST") throw methodNotAllowed();
     const caller = enter(env, person(who), m[1]!, "page");
     return json(await docOp(env, caller, m[2]!, await readJson(req)));
-  }
-  if (pathname === "/api/pending") {
-    if (method === "GET") {
-      // A write to a document quotes it, so only a person is shown it.
-      const all = await listPending(env);
-      return json({ pending: who?.service ? all.filter((w) => !isDocTool(w.tool)) : all });
-    }
-    throw methodNotAllowed();
-  }
-  if ((m = /^\/api\/pending\/([^/]+)\/approve$/.exec(pathname))) {
-    if (method !== "POST") throw methodNotAllowed();
-    // Whatever asked for the write may hold a service token; approving is the operator's.
-    if (who === null || who.service !== null) {
-      throw new ApiError(403, "not_a_person", "only a person signed in to the admin page can approve a write");
-    }
-    return json({ result: await approve(env, localClient(env), m[1]!) });
-  }
-  if ((m = /^\/api\/pending\/([^/]+)$/.exec(pathname))) {
-    if (method !== "DELETE") throw methodNotAllowed();
-    await discard(env, m[1]!);
-    return new Response(null, { status: 204 });
   }
   throw new ApiError(404, "not_found", "not found");
 }

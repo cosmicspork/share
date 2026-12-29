@@ -1,9 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { sweepPending } from "../src/shared/cleanup";
-import { MAX_MCP_BYTES, MAX_PENDING, PENDING_SECONDS } from "../src/shared/limits";
-import { nowSeconds } from "../src/shared/items";
-import { accessToken, admin, ADMIN, CONTENT, errorCode, ok, r2Keys, send } from "./helpers";
+import { MAX_MCP_BYTES } from "../src/shared/limits";
+import { accessToken, admin, ADMIN, CONTENT, send } from "./helpers";
 
 const TRACON = { common_name: env.TRACON_CLIENT_ID };
 const PERSON = { email: "me@example.com" };
@@ -36,11 +34,6 @@ async function tool(name: string, args: Record<string, unknown>, claims?: Record
   const text = result.content[0].text as string;
   return result.isError ? { refused: text } : JSON.parse(text);
 }
-
-const approve = async (id: string, claims: Record<string, unknown> = PERSON) =>
-  admin("POST", `/api/pending/${id}/approve`, undefined, { "Cf-Access-Jwt-Assertion": await accessToken({ claims }) });
-
-const waiting = async () => (await ok(admin("GET", "/api/pending"))).pending as { id: string; caller: string; summary: string; body: string }[];
 
 describe("the MCP endpoint", () => {
   it("is behind Access, and is not on the content host", async () => {
@@ -85,6 +78,7 @@ describe("the MCP endpoint", () => {
     expect(said).not.toContain("source_path");
     expect(said).not.toContain("source_dir");
     expect(said).not.toContain("node's host");
+    expect(said).not.toContain("pending");
     for (const t of tools) expect(t.annotations.readOnlyHint, t.name).toBe(["list", "show"].includes(t.name));
   });
 });
@@ -112,7 +106,6 @@ describe("a write from the Tracon node", () => {
     expect(await tool("delete", { slug: "ex" })).toEqual({ deleted: "ex" });
     expect((await send(`${CONTENT}/ex`)).status).toBe(404);
     expect((await tool("list", {})).items.map((i: { slug: string }) => i.slug).sort()).toEqual(["note", "site"]);
-    expect(await waiting()).toEqual([]);
   });
 
   it("is refused as the API refuses it", async () => {
@@ -135,39 +128,31 @@ describe("a write from the Tracon node", () => {
     expect(await refused([index, { path: "a.txt", source_path: "/etc/passwd" }])).toContain("content must be a string");
     expect((await tool("list", {})).items).toEqual([]);
   });
-
-  it("says before and after when an update waits, and refuses one that changes nothing", async () => {
-    await tool("publish_link", { url: "https://example.com/", slug: "ex", title: "Old" });
-    expect((await tool("update", { slug: "ex", title: "Old" }, PERSON)).refused).toContain("changes nothing");
-    expect((await tool("update", { slug: "ex", sandbox: false }, PERSON)).refused).toContain("only applies to bundles");
-    await tool("update", { slug: "ex", title: "New", expires: "7d" }, PERSON);
-    const [write] = await waiting();
-    expect(write!.body).toContain("title: Old → New");
-    expect(write!.body).toContain("expires: never → in 7d");
-  });
 });
 
-describe("a write from anyone else", () => {
-  it("waits, changing nothing, until a person approves it", async () => {
-    for (const claims of [PERSON, { common_name: "other.access" }]) {
-      const answer = await tool("publish_paste", { content: "hello", slug: "note" }, claims);
-      expect(answer).toMatchObject({ state: "pending", approve_at: `${ADMIN}/` });
-      expect((await send(`${CONTENT}/note`)).status).toBe(404);
-      const [write] = await waiting();
-      expect(write).toMatchObject({ id: answer.id, caller: Object.values(claims)[0] });
-      expect(write!.body).toContain("hello");
+const REFUSAL = "only from the Tracon node";
 
-      const { result } = await ok(approve(answer.id));
-      expect(result.url).toBe(`${CONTENT}/note`);
-      expect(await (await send(`${CONTENT}/note/raw`)).text()).toBe("hello");
-      expect(await waiting()).toEqual([]);
-      expect(await r2Keys("pending/")).toEqual([]);
-      expect((await approve(answer.id)).status).toBe(404);
-      await tool("delete", { slug: "note" });
+describe("a write from anyone else", () => {
+  const WRITES: [string, Record<string, unknown>][] = [
+    ["publish_paste", { content: "hello", slug: "note" }],
+    ["publish_link", { url: "https://example.com/", slug: "note" }],
+    ["publish_bundle", { slug: "note", files: [{ path: "index.html", content: "x" }] }],
+    ["update", { slug: "kept", title: "New" }],
+    ["delete", { slug: "kept" }],
+  ];
+
+  it("is refused, changing nothing, while reads still answer", async () => {
+    await tool("publish_link", { url: "https://example.com/", slug: "kept", title: "Old" });
+    // A person's own MCP client is an agent too: nothing says the person saw the call.
+    for (const claims of [PERSON, { common_name: "other.access" }]) {
+      for (const [name, args] of WRITES) expect((await tool(name, args, claims)).refused, name).toContain(REFUSAL);
+      expect((await tool("show", { slug: "kept" }, claims)).title).toBe("Old");
+      expect((await tool("list", {}, claims)).items).toHaveLength(1);
     }
+    expect((await send(`${CONTENT}/note`)).status).toBe(404);
   });
 
-  it("waits even with no node named", async () => {
+  it("is refused when no node is named", async () => {
     const { default: worker } = await import("../src/index");
     const req = new Request(`${ADMIN}/mcp`, {
       method: "POST",
@@ -175,68 +160,14 @@ describe("a write from anyone else", () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "publish_paste", arguments: { content: "x" } } }),
     });
     const body = (await (await worker.fetch(req, { ...env, TRACON_CLIENT_ID: "" })).json()) as Rpc;
-    expect(body.result.content[0].text).toContain('"pending"');
-  });
-
-  it("cannot be approved with a service token", async () => {
-    const { id } = await tool("publish_paste", { content: "x" }, PERSON);
-    for (const claims of [TRACON, { common_name: "other.access" }]) {
-      const res = await approve(id, claims);
-      expect(res.status).toBe(403);
-      expect(await errorCode(res)).toBe("not_a_person");
-    }
-    expect(await waiting()).toHaveLength(1);
-  });
-
-  it("is refused at once when it could not be applied", async () => {
-    await tool("publish_link", { url: "https://example.com/", slug: "ex" });
-    expect((await tool("publish_link", { url: "https://example.org/", slug: "ex" }, PERSON)).refused).toContain("taken");
-    expect((await tool("delete", { slug: "none" }, PERSON)).refused).toContain("nothing is published");
-    expect(await waiting()).toEqual([]);
-  });
-
-  it("is dropped, writing nothing, when the item changed after it was asked for", async () => {
-    // A bundle, because its version moves with every publish: updated_at has only a second's grain.
-    const site = (content: string) => ({ slug: "site", replace: true, files: [{ path: "index.html", content }] });
-    await tool("publish_bundle", site("one"));
-    const { id } = await tool("publish_bundle", site("theirs"), PERSON);
-    await tool("publish_bundle", site("two"));
-    const res = await approve(id);
-    expect(res.status).toBe(409);
-    expect(await errorCode(res)).toBe("stale");
-    expect(await (await send(`${CONTENT}/site/`)).text()).toBe("two");
-    expect(await waiting()).toEqual([]);
-    expect(await r2Keys("pending/")).toEqual([]);
-  });
-
-  it("is applied once when approved twice at the same time", async () => {
-    const { id } = await tool("publish_paste", { content: "x" }, PERSON);
-    const statuses = (await Promise.all([approve(id), approve(id)])).map((r) => r.status).sort();
-    expect(statuses[0]).toBe(200);
-    expect([404, 409]).toContain(statuses[1]);
-    expect((await tool("list", {})).items).toHaveLength(1);
-  });
-
-  it("can be discarded, and is dropped after a week", async () => {
-    const first = await tool("publish_paste", { content: "a" }, PERSON);
-    await tool("publish_paste", { content: "b" }, PERSON);
-    expect((await admin("DELETE", `/api/pending/${first.id}`)).status).toBe(204);
-    expect((await admin("DELETE", `/api/pending/${first.id}`)).status).toBe(404);
-    expect(await r2Keys("pending/")).toHaveLength(1);
-    expect(await sweepPending(env)).toBe(0);
-    expect(await sweepPending(env, nowSeconds() + PENDING_SECONDS + 1)).toBe(1);
-    expect(await r2Keys("pending/")).toEqual([]);
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toContain(REFUSAL);
     expect((await tool("list", {})).items).toEqual([]);
   });
 
-  it("is refused when too many wait", async () => {
-    const now = nowSeconds();
-    await env.DB.batch(
-      Array.from({ length: MAX_PENDING }, (_, i) =>
-        env.DB.prepare("INSERT INTO pending (id, tool, caller, summary, body, created_at) VALUES (?, 'delete', 'x', '', '', ?)").bind(`w${i}`, now),
-      ),
-    );
-    expect((await tool("publish_paste", { content: "x" }, PERSON)).refused).toContain("already wait");
-    expect(await r2Keys("pending/")).toEqual([]);
+  it("has nowhere to wait: share keeps no queue of its own", async () => {
+    expect((await admin("GET", "/api/pending")).status).toBe(404);
+    expect((await admin("POST", "/api/pending/x/approve")).status).toBe(404);
+    expect((await admin("DELETE", "/api/pending/x")).status).toBe(404);
   });
 });
