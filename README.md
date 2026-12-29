@@ -34,8 +34,6 @@ built files.
   is taken has to be replaced on purpose.
 - **Expiry** is Never, a preset, or Custom: a duration (`36h`, `2w`) or a date
   and time (`2026-12-11 09:00`, local), shown back as the moment it comes to.
-- **Waiting for you** appears above the list when an agent has asked for a
-  write over [MCP](#mcp) that needs your approval.
 - **On a phone** the page installs to the home screen, and a + in the corner
   opens the three kinds. Installed on Android it is also a share target:
   sharing a link from another app opens New link with it filled in. iOS has no
@@ -66,8 +64,8 @@ files it (`guide-deploys` is a guide); the kinds are in
 You see them all. A service token gets only those that list it under `agents`,
 and one listed nowhere gets no documents; it can still publish.
 
-Agents read documents freely, and every write they ask for is put to you first:
-see [MCP](#mcp). A service token can also read them over `/api`, and change
+Agents read documents freely, and can write only through Tracon, which asks you
+first: see [MCP](#mcp). A service token can also read them over `/api`, and change
 nothing there.
 
 ## MCP
@@ -82,20 +80,14 @@ There are no sessions and no event stream.
 
 The document tools work in one space. A service token with one space gets them at
 `/mcp`. Anyone else, you included, names the space in the URL: `/mcp/personal`.
-`doc_list`, `doc_search` and `doc_read` run at once; the rest are held as the
-public writes are.
+`doc_list`, `doc_search` and `doc_read` run at once; the rest are writes.
 
 Everything published is public, and an MCP client may run a tool without asking
-anyone. So a write runs at once only when it comes from the service token named
-by `TRACON_CLIENT_ID` in `wrangler.jsonc`, because a Tracon node asks you first.
-A write from any other caller, or from all of them while that variable is empty,
-answers `"state": "pending"` and changes nothing until you approve it on the
-admin page:
-
-- Only a person signed in through Access can approve. A service token gets a 403.
-- An approval applies to the item as it was when the write was asked for. If the
-  item has changed since, nothing is written and the request is dropped.
-- At most 50 writes wait at a time, and each is dropped after 7 days.
+anyone. So a write runs only when it comes from the service token named by
+`TRACON_CLIENT_ID` in `wrangler.jsonc`, because a Tracon node asks you first.
+A write from any other caller, your own MCP client included, is refused, and so
+is every write while that variable is empty. share keeps no approvals of its
+own, so you are asked in one place: Tracon's cards.
 
 For what is published, this guards `/mcp` only. A service token that can reach
 `/mcp` can also publish through `/api`, which asks nobody, so give one only to a client you trust with that.
@@ -138,7 +130,7 @@ For what is published, this guards `/mcp` only. A service token that can reach
    ```
 
    The tools keep their names, such as `share__list`. Keep every write under
-   `ask`: share doesn't ask again for this token. The cards show the call's exact
+   `ask`: share asks nobody itself. The cards show the call's exact
    arguments.
 
 ## CLI
@@ -206,9 +198,6 @@ All on `go-admin.joshbowen.net`, JSON in and out. Errors are
 | `POST /api/bundles`                                | `sandbox` + common; returns `{slug, version}`     |
 | `PUT /api/bundles/<slug>/<version>/files/<path>`   | the raw file                                      |
 | `POST /api/bundles/<slug>/<version>/commit`        |                                                   |
-| `GET /api/pending`                                 | writes asked for over MCP that wait for approval  |
-| `POST /api/pending/<id>/approve`                   | a signed-in person only                           |
-| `DELETE /api/pending/<id>`                         | discards it                                       |
 | `GET /api/spaces`                                  | the document spaces the caller may use            |
 | `POST /api/docs/<space>/<op>`                      | see below                                         |
 
@@ -218,8 +207,7 @@ Common fields: `slug`, `title`, `replace`, and either `expires_in` (seconds or
 A document `<op>` is a tool's name without `doc_`, with the same arguments, and
 also `history` (`slug`), `revision` (`slug`, `version`), `undelete` (`slug`),
 `list` with `deleted`, and `import`. Those that change something are for a
-signed-in person only. `GET /api/pending` leaves out held document writes for a
-service token, since they quote the document.
+signed-in person only.
 
 Every write needs `Content-Type: application/json` or an `X-Share-Client`
 header (any value). With a service token:
@@ -339,9 +327,8 @@ test/               vitest suite
 ```
 
 Storage: D1 has one `items` row per slug plus a `drafts` table for bundle
-uploads in progress and a `pending` table for writes that wait for approval,
-whose arguments are in R2 at `pending/<id>`. R2 also holds bundle files at `b/<slug>/<version>/<path>` and
-pastes at `p/<slug>`. A daily cron deletes expired items, stale drafts and old pending writes;
+uploads in progress. R2 holds bundle files at `b/<slug>/<version>/<path>` and
+pastes at `p/<slug>`. A daily cron deletes expired items, and stale drafts;
 until it runs, an expired slug answers 410. Documents are in D1 alone: `docs`,
 `doc_revisions`, and the search index in `doc_sections` and `docs_fts`. That last
 is a virtual table, which `wrangler d1 export` can't export; D1 Time Travel covers it.

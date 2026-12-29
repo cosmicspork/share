@@ -5,18 +5,18 @@
 // is answered with one JSON body. There is nothing for the server to say on
 // its own, so there is no event stream to GET.
 //
-// A read answers at once. A write runs at once only for the Tracon node whose
-// service token TRACON_CLIENT_ID names, because the node asks the operator
-// before it sends one. Anyone else's waits on the admin page (./pending).
+// A read answers at once. A write runs only for the Tracon node whose service
+// token TRACON_CLIENT_ID names, because the node asks the operator before it
+// sends one. Anyone else's is refused: share asks nobody itself, so that the
+// operator is asked in one place.
 import { ShareError } from "../../cli/client";
 import type { Env } from "../env";
 import { MAX_MCP_BYTES } from "../shared/limits";
-import { call, type Preview, preview, ToolError, TOOLS, WRITES } from "../shared/tools";
+import { call, REFUSED, ToolError, TOOLS, WRITES } from "../shared/tools";
 import type { Identity } from "./auth";
 import { localClient } from "./client";
-import { DOC_TOOLS, DOC_WRITES, docOp, heldArgs, isDocTool, previewDoc } from "./docs";
+import { DOC_TOOLS, DOC_WRITES, docOp, isDocTool } from "./docs";
 import { ApiError, error, json } from "./http";
-import { hold } from "./pending";
 import { type Caller, enter, spacesOf } from "./spaces";
 
 /** The protocol revisions this speaks, newest first. They differ in nothing used here. */
@@ -25,7 +25,7 @@ const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const INSTRUCTIONS =
   "share publishes static sites (bundles), text (pastes) and short links at public URLs that anyone with the link can open. " +
   "Publish only what the operator means to be public. " +
-  "A write may answer with state pending: it has not happened, and waits for the operator to approve it on share's own page.";
+  "A write runs only when it is called through the operator's Tracon node, which asks them first. From any other client it is refused, and nothing waits.";
 
 interface Message {
   jsonrpc?: unknown;
@@ -126,27 +126,24 @@ export async function handleMcp(req: Request, env: Env, who: Identity, named: st
 }
 
 async function run(env: Env, who: Identity, name: string, args: Record<string, unknown>): Promise<unknown> {
-  const client = localClient(env);
-  if (!WRITES.has(name) || asksFirst(env, who)) return call(client, name, args);
-  // Refuses here, to the agent, what could not be applied anyway.
-  return wait(env, who, name, args, await preview(client, name, args));
+  if (WRITES.has(name)) asked(env, who);
+  return call(localClient(env), name, args);
 }
 
-/** A document tool: a read runs, and a write waits as a public one does. */
+/** A document tool, in the caller's space. */
 async function runDoc(env: Env, who: Identity, caller: Caller, name: string, args: Record<string, unknown>): Promise<unknown> {
-  if (!DOC_WRITES.has(name) || asksFirst(env, who)) return docOp(env, caller, name.slice("doc_".length), args, "agent");
-  return wait(env, who, name, heldArgs(caller, args), await previewDoc(env, caller.space, name, args));
+  if (DOC_WRITES.has(name)) asked(env, who);
+  return docOp(env, caller, name.slice("doc_".length), args, "agent");
 }
 
-async function wait(env: Env, who: Identity, tool: string, args: Record<string, unknown>, shown: Preview): Promise<unknown> {
-  const waiting = await hold(env, { tool, args, caller: who.email ?? who.service ?? "unnamed", preview: shown });
-  return {
-    state: "pending",
-    id: waiting.id,
-    would: waiting.summary,
-    approve_at: `https://${env.ADMIN_HOST}/`,
-    message: "Nothing has changed yet. Ask the operator to approve or discard this on share's page; it is dropped after 7 days.",
-  };
+/** Refuse a write nobody is known to have been asked about. A person's own MCP client is an agent too. */
+function asked(env: Env, who: Identity): void {
+  if (asksFirst(env, who)) return;
+  throw new ToolError(
+    REFUSED,
+    "share takes a write over MCP only from the Tracon node, which asks the operator first; nothing was changed. " +
+      "Call this tool through Tracon, or leave it to the operator, who can do it on share's own page.",
+  );
 }
 
 /** Whether the caller is the Tracon node, which puts a write to the operator before it calls. */

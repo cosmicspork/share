@@ -2,7 +2,7 @@
 // relative to the page, which the admin host serves at `/`.
 import { ShareClient, ShareError } from '../../../cli/client';
 
-export type { BundleFile, CommonOptions, Draft, Item, Kind, PendingWrite } from '../../../cli/client';
+export type { BundleFile, CommonOptions, Draft, Item, Kind } from '../../../cli/client';
 export { ShareError };
 
 export const share = new ShareClient({ adminUrl: '.', client: 'ui' });

@@ -6,9 +6,9 @@
 //   const item = await share.createLink({ url: "https://example.com" });
 //   console.log(item.url);
 
-import type { Draft, Item, Kind, PendingWrite } from "../src/shared/api-types";
+import type { Draft, Item, Kind } from "../src/shared/api-types";
 
-export type { Draft, Item, Kind, PendingWrite };
+export type { Draft, Item, Kind };
 
 export interface CommonOptions {
   slug?: string;
@@ -147,18 +147,6 @@ export class ShareClient {
     await this.request("DELETE", `/api/items/${encodeURIComponent(slug)}`);
   }
 
-  async pending(): Promise<PendingWrite[]> {
-    return (await this.json<{ pending: PendingWrite[] }>("GET", "/api/pending")).pending;
-  }
-
-  /** What the write's tool answered: the item, or `{ deleted: slug }`. */
-  async approve(id: string): Promise<Item | { deleted: string }> {
-    return (await this.json<{ result: Item | { deleted: string } }>("POST", `/api/pending/${encodeURIComponent(id)}/approve`)).result;
-  }
-
-  async discard(id: string): Promise<void> {
-    await this.request("DELETE", `/api/pending/${encodeURIComponent(id)}`);
-  }
 
   private async json<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await this.request(
