@@ -1,3 +1,10 @@
+/** A set of private documents. Its key in SPACES names it in URLs and in every row it owns. */
+export interface SpaceConfig {
+  label: string;
+  /** The Access service tokens that may use it: client id to the name recorded as the author. */
+  agents: Record<string, string>;
+}
+
 declare global {
   namespace Cloudflare {
     interface Env {
@@ -19,6 +26,7 @@ declare global {
        * at once; everyone else's wait on the admin page. Empty: all wait.
        */
       TRACON_CLIENT_ID: string;
+      SPACES: Record<string, SpaceConfig>;
     }
   }
 }

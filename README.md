@@ -1,7 +1,7 @@
 # share
 
-A personal publishing service on one Cloudflare Worker. It hosts three kinds of
-thing under short slugs:
+A personal publishing service on one Cloudflare Worker, which also keeps
+[private documents](#documents). It hosts three kinds of thing under short slugs:
 
 | Kind       | What it is                           | `https://go.joshbowen.net/<slug>`                 |
 | ---------- | ------------------------------------ | ------------------------------------------------- |
@@ -14,7 +14,7 @@ Two hostnames, one Worker:
 - `go.joshbowen.net` is public and read-only (GET and HEAD). It sets no
   cookies and has no index.
 - `go-admin.joshbowen.net` has the JSON API under `/api/` and the admin page
-  at `/`. It sits behind Cloudflare Access.
+  at `/`, and the private documents. It sits behind Cloudflare Access.
 
 Any other hostname gets a 404, and `workers_dev` / `preview_urls` are off so
 there is no URL that reaches the API around Access.
@@ -43,14 +43,47 @@ built files.
 
 [`@tracon/ui`]: https://github.com/cosmicspork/tracon/tree/main/packages/ui
 
+## Documents
+
+Private documents, Markdown or HTML, live beside what is published and are never
+served on the public host. A document has a slug, `<kind>-<name>`, whose prefix
+files it (`guide-deploys` is a guide); the kinds are in
+`src/shared/doc-kinds.ts`.
+
+- **Nothing is lost by a write.** Every body a document has had is kept, an edit
+  made against an old copy is refused, and a deleted document can be brought back
+  for 30 days.
+- **Publish** makes a public copy of a document as it is now: a paste from
+  Markdown, a bundle from HTML. Later edits stay private until it is published
+  again, at the same URL. Delete the public item to take it down.
+- **HTML** is one self-contained page, handled as a bundle of one file. Its
+  private view, `/docs/<space>/<slug>/` on the admin host, runs sandboxed in an
+  origin of its own and can load and send nothing. A site of several files is a
+  bundle.
+- **Search** is by words, over titles and text, leaving archived documents out.
+
+**Spaces** are separate sets of documents, set in `SPACES` in `wrangler.jsonc`.
+You see them all. A service token gets only those that list it under `agents`,
+and one listed nowhere gets no documents; it can still publish.
+
+Agents read documents freely, and every write they ask for is put to you first:
+see [MCP](#mcp). A service token can also read them over `/api`, and change
+nothing there.
+
 ## MCP
 
 `https://go-admin.joshbowen.net/mcp` serves MCP over streamable HTTP, behind
 the same Access check as the API, and not on the public host. Its tools are
 `list`, `show`, `publish_bundle`, `publish_paste`, `publish_link`, `update` and
-`delete`. Content is always sent in the call: nothing is read from a machine's
+`delete`, and for documents `doc_list`, `doc_search`, `doc_read`, `doc_write`,
+`doc_edit`, `doc_archive`, `doc_delete` and `doc_publish`. Content is always sent in the call: nothing is read from a machine's
 disk. A request is at most 16 MiB, so publish a larger bundle with the CLI.
 There are no sessions and no event stream.
+
+The document tools work in one space. A service token with one space gets them at
+`/mcp`. Anyone else, you included, names the space in the URL: `/mcp/personal`.
+`doc_list`, `doc_search` and `doc_read` run at once; the rest are held as the
+public writes are.
 
 Everything published is public, and an MCP client may run a tool without asking
 anyone. So a write runs at once only when it comes from the service token named
@@ -64,8 +97,8 @@ admin page:
   item has changed since, nothing is written and the request is dropped.
 - At most 50 writes wait at a time, and each is dropped after 7 days.
 
-This guards `/mcp` only. A service token that can reach `/mcp` can also call
-`/api`, which asks nobody, so give one only to a client you trust with that.
+For what is published, this guards `/mcp` only. A service token that can reach
+`/mcp` can also publish through `/api`, which asks nobody, so give one only to a client you trust with that.
 
 ### Connecting Tracon
 
@@ -100,8 +133,8 @@ This guards `/mcp` only. A service token that can reach `/mcp` can also call
    url = "https://go-admin.joshbowen.net/mcp"
    channels = ["personal"]
    headers = { "CF-Access-Client-Id" = "share-mcp-id", "CF-Access-Client-Secret" = "share-mcp-secret" }
-   allow = ["list", "show"]
-   ask = ["publish_*", "update", "delete"]
+   allow = ["list", "show", "doc_list", "doc_search", "doc_read"]
+   ask = ["publish_*", "update", "delete", "doc_write", "doc_edit", "doc_archive", "doc_delete", "doc_publish"]
    ```
 
    The tools keep their names, such as `share__list`. Keep every write under
@@ -176,9 +209,17 @@ All on `go-admin.joshbowen.net`, JSON in and out. Errors are
 | `GET /api/pending`                                 | writes asked for over MCP that wait for approval  |
 | `POST /api/pending/<id>/approve`                   | a signed-in person only                           |
 | `DELETE /api/pending/<id>`                         | discards it                                       |
+| `GET /api/spaces`                                  | the document spaces the caller may use            |
+| `POST /api/docs/<space>/<op>`                      | see below                                         |
 
 Common fields: `slug`, `title`, `replace`, and either `expires_in` (seconds or
 `"7d"`) or `expires_at` (ISO 8601; `null` clears it in a PATCH).
+
+A document `<op>` is a tool's name without `doc_`, with the same arguments, and
+also `history` (`slug`), `revision` (`slug`, `version`), `undelete` (`slug`),
+`list` with `deleted`, and `import`. Those that change something are for a
+signed-in person only. `GET /api/pending` leaves out held document writes for a
+service token, since they quote the document.
 
 Every write needs `Content-Type: application/json` or an `X-Share-Client`
 header (any value). With a service token:
@@ -301,7 +342,9 @@ Storage: D1 has one `items` row per slug plus a `drafts` table for bundle
 uploads in progress and a `pending` table for writes that wait for approval,
 whose arguments are in R2 at `pending/<id>`. R2 also holds bundle files at `b/<slug>/<version>/<path>` and
 pastes at `p/<slug>`. A daily cron deletes expired items, stale drafts and old pending writes;
-until it runs, an expired slug answers 410.
+until it runs, an expired slug answers 410. Documents are in D1 alone: `docs`,
+`doc_revisions`, and the search index in `doc_sections` and `docs_fts`. That last
+is a virtual table, which `wrangler d1 export` can't export; D1 Time Travel covers it.
 
 ## Deployment
 

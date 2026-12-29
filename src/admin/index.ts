@@ -9,7 +9,9 @@ import type { Env } from "../env";
 import { handleApi } from "./api";
 import { verifyAccessJwt } from "./auth";
 import { handleMcp } from "./mcp";
-import { error, PAGE_CSP, withAdminHeaders } from "./http";
+import { viewDoc } from "./docs";
+import { ApiError, error, PAGE_CSP, withAdminHeaders } from "./http";
+import { enter } from "./spaces";
 
 /** Where the page's build puts files named by their content hash. */
 const HASHED = "/assets/";
@@ -46,7 +48,17 @@ async function route(req: Request, env: Env): Promise<Response> {
 
   const { pathname } = new URL(req.url);
   if (pathname.startsWith("/api/")) return handleApi(req, env, pathname, who);
-  if (pathname === "/mcp") return handleMcp(req, env, who);
+  const mcp = /^\/mcp(?:\/([^/]+))?$/.exec(pathname);
+  if (mcp) return handleMcp(req, env, who, mcp[1] ?? null);
+  const doc = safe ? /^\/docs\/([^/]+)\/([^/]+)\/$/.exec(pathname) : null;
+  if (doc) {
+    try {
+      return await viewDoc(env, enter(env, who, doc[1]!, "page").space, doc[2]!);
+    } catch (e) {
+      if (e instanceof ApiError) return error(e.status, e.code, e.message);
+      throw e;
+    }
+  }
   if (!safe) {
     return pathname === "/"
       ? error(405, "method_not_allowed", "method not allowed")

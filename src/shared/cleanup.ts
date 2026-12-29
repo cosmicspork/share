@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 import { type ItemRow, nowSeconds } from "./items";
-import { PENDING_SECONDS, STALE_DRAFT_SECONDS } from "./limits";
+import { DELETED_DOC_SECONDS, PENDING_SECONDS, STALE_DRAFT_SECONDS } from "./limits";
 import { deleteBundleVersion, deleteItemContent, pendingKey } from "./storage";
 
 /** Delete bundle drafts that were never committed, and their uploaded files. */
@@ -58,8 +58,23 @@ export async function sweepPending(env: Env, now = nowSeconds()): Promise<number
   return results.length;
 }
 
+/** Forget documents deleted too long ago to bring back. */
+export async function sweepDeletedDocs(env: Env, now = nowSeconds()): Promise<number> {
+  const gone = "(SELECT space, slug FROM docs WHERE deleted_at < ?1)";
+  const sql = [
+    `DELETE FROM docs_fts WHERE rowid IN (SELECT id FROM doc_sections WHERE (space, slug) IN ${gone})`,
+    `DELETE FROM doc_sections WHERE (space, slug) IN ${gone}`,
+    `DELETE FROM doc_revisions WHERE (space, slug) IN ${gone}`,
+    `UPDATE items SET doc_space = NULL, doc_slug = NULL, doc_hash = NULL WHERE (doc_space, doc_slug) IN ${gone}`,
+    "DELETE FROM docs WHERE deleted_at < ?1",
+  ];
+  const results = await env.DB.batch(sql.map((s) => env.DB.prepare(s).bind(now - DELETED_DOC_SECONDS)));
+  return results.at(-1)!.meta.changes;
+}
+
 export async function sweep(env: Env, now = nowSeconds()): Promise<void> {
   await sweepExpired(env, now);
   await sweepStaleDrafts(env, now);
   await sweepPending(env, now);
+  await sweepDeletedDocs(env, now);
 }

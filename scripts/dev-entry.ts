@@ -1,7 +1,7 @@
 // Entry point for `just dev` only. It wraps the real Worker with a stand-in
 // for Cloudflare Access, so the admin API and page work on localhost:
 //
-//   /, /api/*, /mcp, /assets/* and /<file.ext>  -> the admin host, as if Access
+//   /, /api/*, /mcp, /docs/*, /assets/* and /<file.ext>  -> the admin host, as if Access
 //                                            had let you in
 //   everything else                        -> the content host
 //
@@ -63,7 +63,8 @@ export default {
     const isAdmin =
       url.pathname === "/" ||
       url.pathname.startsWith("/api/") ||
-      url.pathname === "/mcp" ||
+      /^\/mcp(\/|$)/.test(url.pathname) ||
+      /^\/docs\/[^/]+\/[^/]+\/$/.test(url.pathname) ||
       url.pathname.startsWith("/assets/") ||
       (/^\/[^/]+\.[^/]+$/.test(url.pathname) && url.pathname !== "/robots.txt");
     url.protocol = "https:";

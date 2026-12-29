@@ -12,6 +12,10 @@ export default defineConfig(async () => {
             ACCESS_TEAM_DOMAIN: "team.cloudflareaccess.example",
             ACCESS_AUD: "test-audience",
             TRACON_CLIENT_ID: "tracon-node.access",
+            SPACES: {
+              personal: { label: "Personal", agents: { "home.access": "home", "both.access": "both" } },
+              work: { label: "Work", agents: { "mac.access": "mac", "both.access": "both" } },
+            },
             TEST_MIGRATIONS: migrations,
           },
         },
