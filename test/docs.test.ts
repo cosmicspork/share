@@ -155,6 +155,25 @@ describe("a document", () => {
   });
 });
 
+describe("the page's reading view", () => {
+  it("gets a Markdown document rendered, with any HTML in it escaped", async () => {
+    await doc("write", { slug: "note-r", body: "# Title\n\nSee [the guide](/docs/personal/guide-x).\n\n<script>alert(1)</script>" });
+    const { html, body } = await doc("read", { slug: "note-r", render: true });
+    expect(html).toContain("<h1>Title</h1>");
+    expect(html).toContain('href="/docs/personal/guide-x"');
+    expect(html).not.toContain("<script>");
+    expect(body).toContain("<script>");
+    expect(await doc("read", { slug: "note-r" })).not.toHaveProperty("html");
+  });
+
+  it("is not given for an HTML document, nor to an agent", async () => {
+    await doc("write", { slug: "note-h", body: "<title>T</title><p>x", format: "html" });
+    expect(await doc("read", { slug: "note-h", render: true })).not.toHaveProperty("html");
+    await doc("write", { slug: "note-m", body: "# M" });
+    expect(await tool("doc_read", { slug: "note-m", render: true })).not.toHaveProperty("html");
+  });
+});
+
 describe("an HTML document", () => {
   const page = "<!doctype html><title>Q4 &amp; more</title><style>p{color:red}</style><script>var hidden=1</script><p>Giraffe<p>two";
 

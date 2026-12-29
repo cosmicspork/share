@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { Empty, LoadGate, Row, Segmented, SideButton } from '@tracon/ui/svelte';
+  import { Empty, LoadGate, Row, SectionNav, Segmented, SideButton } from '@tracon/ui/svelte';
   import { onMount } from 'svelte';
+  import Docs from './Docs.svelte';
   import Fab from './Fab.svelte';
   import ItemEditor from './ItemEditor.svelte';
   import NewItem, { type Prefill } from './NewItem.svelte';
   import { explain, share, type Item, type Kind } from './lib/api';
   import { copy } from './lib/copy';
   import { bytes, count, fromNow } from './lib/format';
+  import { formatRoute, parseRoute, type Route } from './lib/route';
   import { sharedUrl } from './lib/shared-in';
 
   type Filter = Kind | 'all';
@@ -27,6 +29,21 @@
   let openSlug = $state<string | null>(null);
   let creating = $state<{ kind: Kind; prefill: Prefill } | null>(null);
   let notice = $state<Notice | null>(null);
+  // What is published, or the private documents: the hash says which, and which document.
+  let route = $state<Route>(parseRoute(window.location.hash));
+
+  const sections: { value: Route['view']; label: string }[] = [
+    { value: 'items', label: 'Published' },
+    { value: 'docs', label: 'Documents' }
+  ];
+
+  function go(next: Route, replace = false) {
+    const url = formatRoute(next) || window.location.pathname;
+    if (replace) window.history.replaceState(null, '', url);
+    else window.history.pushState(null, '', url);
+    route = next;
+    if (!replace) window.scrollTo(0, 0);
+  }
 
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
@@ -56,12 +73,25 @@
 
   onMount(() => {
     void load();
+    // Back and forward, and a hash typed or followed.
+    // A hash change is told twice, as popstate and as hashchange.
+    const moved = () => {
+      const next = parseRoute(window.location.hash);
+      if (formatRoute(next) !== formatRoute(route)) route = next;
+    };
+    window.addEventListener('popstate', moved);
+    window.addEventListener('hashchange', moved);
     // Opened from another app's share sheet (the manifest's share_target).
     const url = sharedUrl(window.location.search);
     if (url) {
       creating = { kind: 'link', prefill: { url } };
       window.history.replaceState(null, '', window.location.pathname);
+      route = { view: 'items' };
     }
+    return () => {
+      window.removeEventListener('popstate', moved);
+      window.removeEventListener('hashchange', moved);
+    };
   });
 
   function about(item: Item): string {
@@ -120,6 +150,11 @@
 </script>
 
 <main>
+  <SectionNav {sections} value={route.view} label="What to look at" onchange={(view) => go(view === 'docs' ? { view, space: null, slug: null } : { view })} />
+
+  {#if route.view === 'docs'}
+    <Docs {route} ongo={go} />
+  {:else}
   {#if notice}
     <div class="banner {notice.tone}" role={notice.tone === 'crit' ? 'alert' : 'status'}>
       {notice.text}
@@ -202,5 +237,6 @@
     </LoadGate>
 
     <Fab onpick={(kind) => start(kind)} />
+  {/if}
   {/if}
 </main>

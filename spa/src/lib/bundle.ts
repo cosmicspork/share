@@ -102,8 +102,25 @@ export function slugFrom(name: string): string {
     .slice(0, 63);
 }
 
+/** What was picked, before anything is made of it: its name and its files by path. */
+export interface Picked<F = File> {
+  name: string;
+  entries: Entry<F>[];
+}
+
 /** From a file input. A folder input names each file `folder/sub/file`. */
 export function fromInput(list: FileList | File[]): Plan<File> {
+  const picked = pickedFromInput(list);
+  return plan(picked.name, picked.entries);
+}
+
+/** From a drop: one folder, read to its leaves, or loose files. */
+export async function fromDrop(data: DataTransfer): Promise<Plan<File>> {
+  const picked = await pickedFromDrop(data);
+  return plan(picked.name, picked.entries);
+}
+
+export function pickedFromInput(list: FileList | File[]): Picked {
   const files = Array.from(list);
   const relative = files.map((f) => f.webkitRelativePath || f.name);
   const folder = relative.every((p) => p.includes('/')) ? relative[0]!.split('/')[0]! : null;
@@ -112,15 +129,14 @@ export function fromInput(list: FileList | File[]): Plan<File> {
     size: file.size,
     file
   }));
-  return plan(folder ?? files[0]?.name ?? '', entries);
+  return { name: folder ?? files[0]?.name ?? '', entries };
 }
 
-/** From a drop: one folder, read to its leaves, or loose files. */
-export async function fromDrop(data: DataTransfer): Promise<Plan<File>> {
+export async function pickedFromDrop(data: DataTransfer): Promise<Picked> {
   const roots = Array.from(data.items)
     .map((item) => item.webkitGetAsEntry?.() ?? null)
     .filter((entry): entry is FileSystemEntry => entry !== null);
-  if (roots.length === 0) return fromInput(data.files);
+  if (roots.length === 0) return pickedFromInput(data.files);
 
   const folder = roots.length === 1 && roots[0]!.isDirectory ? roots[0]! : null;
   const entries: Entry<File>[] = [];
@@ -140,5 +156,5 @@ export async function fromDrop(data: DataTransfer): Promise<Plan<File>> {
   };
   if (folder) await walk(folder, '');
   else for (const root of roots) await walk(root, root.name);
-  return plan(folder?.name ?? roots[0]!.name, entries);
+  return { name: folder?.name ?? roots[0]!.name, entries };
 }

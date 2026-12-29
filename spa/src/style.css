@@ -26,7 +26,7 @@ main {
 
 /* A notice across the top, with the URL it is about. */
 .banner .copied { margin: 0 8px; width: min(100%, 22rem); background-color: var(--s2); }
-.banner .lnk { font-size: 12.5px; }
+.banner .lnk { font-size: 12.5px; margin-left: 8px; }
 .banner .check { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--ink); font: 13.5px var(--sans); }
 
 /* The library. */
@@ -52,6 +52,78 @@ main {
 .item .expires { text-align: right; }
 .item .expires.set { color: var(--ink); }
 .item .expires.crit { color: var(--crit); }
+
+/* ---- documents ---- */
+.docrow {
+  display: grid;
+  grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) auto 7.5rem;
+  gap: 2px 14px;
+  align-items: baseline;
+  width: 100%;
+  min-width: 0;
+}
+.docrow .slug { font: 13.5px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docrow .about { color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docrow .marks { display: flex; gap: 6px; }
+.docrow .expires { font: 12.5px var(--sans); color: var(--dim); text-align: right; white-space: nowrap; }
+.docrow.hit { grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) 7.5rem; }
+.docrow .snippet { grid-column: 1 / -1; font-size: 13px; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.kindhead { margin-top: 10px; }
+.list.stale { opacity: 0.6; }
+.select { flex: none; }
+
+.dochead { align-items: baseline; }
+.doctitle { margin: 0; font: 600 22px/1.25 var(--sans); color: var(--ink); overflow-wrap: anywhere; }
+.stamp { font: 12.5px var(--sans); }
+.input.body { min-height: 60vh; }
+.foot.plain { border-top: 0; padding-top: 0; }
+
+.revs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.revs .rev {
+  display: grid;
+  grid-template-columns: 3.5rem 11.5rem minmax(0, 10rem) minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  width: 100%;
+  padding: 9px 14px;
+  background: var(--s1);
+  border: 0;
+  border-radius: 4px;
+  color: var(--ink2);
+  font: 13px var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+.revs .rev:hover, .revs li.open .rev { background: var(--s2); }
+.revs .v { font: 13px var(--mono); color: var(--ink); }
+.revs .when, .revs .by { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.revs .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.revs .change { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 10px 14px; }
+.revs .change .wd { font: 12.5px/1.6 var(--mono); max-height: 70vh; overflow: auto; }
+
+/* A document as it reads. Its markup is the server's own rendering of Markdown. */
+.prose { color: var(--ink2); font: 15px/1.65 var(--sans); overflow-wrap: anywhere; max-width: 46rem; }
+/* A document's first heading is its title, which the page already shows above. */
+.prose > h1:first-child { display: none; }
+.prose > :first-child, .prose > h1:first-child + * { margin-top: 0; }
+.prose h1, .prose h2, .prose h3, .prose h4 { color: var(--ink); line-height: 1.3; margin: 1.6em 0 0.5em; }
+.prose h1 { font-size: 22px; }
+.prose h2 { font-size: 18px; }
+.prose h3 { font-size: 15.5px; }
+.prose h4 { font-size: 14px; }
+.prose p, .prose ul, .prose ol, .prose pre, .prose table, .prose blockquote { margin: 0 0 0.9em; }
+.prose ul, .prose ol { padding-left: 1.4em; }
+.prose li + li { margin-top: 0.25em; }
+.prose a { color: var(--acc); text-decoration: none; border-bottom: 1px solid transparent; }
+.prose a:hover { border-bottom-color: currentColor; }
+.prose code { font: 0.88em var(--mono); background: var(--s2); border-radius: 3px; padding: 1px 4px; }
+.prose pre { background: var(--s1); border-radius: 4px; padding: 12px 14px; overflow-x: auto; }
+.prose pre code { background: none; padding: 0; font-size: 12.5px; line-height: 1.55; }
+.prose blockquote { border-left: 3px solid var(--rule); padding-left: 12px; color: var(--dim); }
+.prose hr { border: 0; border-top: 1px solid var(--rule); margin: 1.6em 0; }
+.prose table { border-collapse: collapse; display: block; overflow-x: auto; font-size: 13.5px; }
+.prose th, .prose td { text-align: left; padding: 5px 12px 5px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.prose th { color: var(--ink); font-weight: 600; }
 
 /* The quiet link beside a row, as SideButton draws its own. */
 .side {
@@ -133,4 +205,10 @@ main {
   .expiry .segmented { display: flex; flex: 1 1 100%; }
   .expiry .segmented button { flex: 1; padding-inline: 4px; }
   .foot .btn, .submit .btn { flex: 1 1 100%; }
+  .docrow, .docrow.hit { grid-template-columns: minmax(0, 1fr) auto; }
+  .docrow .about { grid-column: 1 / -1; grid-row: 2; }
+  .docrow .marks:empty { display: none; }
+  .docrow .expires { grid-column: 2; grid-row: 1; }
+  .revs .rev { grid-template-columns: 3rem minmax(0, 1fr); }
+  .revs .by, .revs .what { grid-column: 2; }
 }

@@ -9,6 +9,7 @@ import { DOC_KINDS, type DocFormat, htmlText, isDocSlug, kindOf, OTHER, sections
 import { type ItemRow, isExpired, nowSeconds } from "../shared/items";
 import { DELETED_DOC_SECONDS, MAX_DOC_BYTES } from "../shared/limits";
 import { expiry, SIGN_OFF, type ToolDefinition } from "../shared/tools";
+import { renderMarkdown } from "../markdown";
 import { localClient } from "./client";
 import { ApiError } from "./http";
 import type { Caller } from "./spaces";
@@ -154,9 +155,16 @@ export async function viewDoc(env: Env, space: string, slug: string): Promise<Re
   return new Response(doc.body, { headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": VIEW_CSP } });
 }
 
-async function read(env: Env, space: string, args: Args) {
+/** `render` is the page's: Markdown as the HTML it reads as, with any HTML in the source escaped. */
+async function read(env: Env, space: string, args: Args, render: boolean) {
   const doc = await live(env, space, slugOf(args));
-  return { ...about(doc), ...(doc.format === "html" ? { view_url: `https://${env.ADMIN_HOST}${viewPath(space, doc.slug)}` } : {}), public: publication(env, await publicItem(env, space, doc.slug), doc.hash), body: doc.body };
+  return {
+    ...about(doc),
+    ...(doc.format === "html" ? { view_url: `https://${env.ADMIN_HOST}${viewPath(space, doc.slug)}` } : {}),
+    public: publication(env, await publicItem(env, space, doc.slug), doc.hash),
+    body: doc.body,
+    ...(render && doc.format === "markdown" ? { html: renderMarkdown(doc.body) } : {}),
+  };
 }
 
 async function list(env: Env, space: string, args: Args) {
@@ -437,7 +445,7 @@ export async function docOp(env: Env, who: Caller, op: string, args: Args, via: 
     case "search":
       return search(env, who.space, args);
     case "read":
-      return read(env, who.space, args);
+      return read(env, who.space, args, via === "page" && flag(args, "render") === true);
     case "history":
       return history(env, who.space, args);
     case "revision":

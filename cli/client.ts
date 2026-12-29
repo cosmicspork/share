@@ -147,6 +147,16 @@ export class ShareClient {
     await this.request("DELETE", `/api/items/${encodeURIComponent(slug)}`);
   }
 
+  /** The document spaces the caller may use. */
+  async spaces(): Promise<{ id: string; label: string }[]> {
+    return (await this.json<{ spaces: { id: string; label: string }[] }>("GET", "/api/spaces")).spaces;
+  }
+
+  /** One operation on the private documents of a space. Only a person signed in can change them this way. */
+  doc<T>(space: string, op: string, args: object = {}): Promise<T> {
+    return this.json("POST", `/api/docs/${encodeURIComponent(space)}/${encodeURIComponent(op)}`, args);
+  }
+
 
   private async json<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await this.request(

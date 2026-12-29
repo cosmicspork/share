@@ -32,6 +32,8 @@ built files.
   own checks first (a root `index.html`, 256 files, 20 MiB in total, 16 MiB a
   file, publishable names). Nothing is uploaded until they pass. A slug that
   is taken has to be replaced on purpose.
+- **Documents.** The private documents, a space at a time: see
+  [Documents](#documents).
 - **Expiry** is Never, a preset, or Custom: a duration (`36h`, `2w`) or a date
   and time (`2026-12-11 09:00`, local), shown back as the moment it comes to.
 - **On a phone** the page installs to the home screen, and a + in the corner
@@ -67,6 +69,19 @@ and one listed nowhere gets no documents; it can still publish.
 Agents read documents freely, and can write only through Tracon, which asks you
 first: see [MCP](#mcp). A service token can also read them over `/api`, and change
 nothing there.
+
+On the admin page, **Documents** lists a space's documents by kind, with the
+archived and the deleted (for 30 days) a step away, and searches the words in
+them. A document opens at an address of its own (`/#docs/<space>/<slug>`) to be
+read, edited, compared with any version it has had, restored to one, and
+published or unpublished. Links between documents written as
+`/docs/<space>/<slug>` open in the page.
+
+**Import a folder** takes what `tracon doc export` writes: `<slug>.md`, the
+archived ones under `archive/`, and `<slug>.html` beside them. It first runs
+without changing anything and says what it would do. Run again with the same
+folder, it takes only what changed there, and leaves alone a document edited or
+deleted in share since unless you tell it to overwrite.
 
 ## MCP
 
@@ -206,8 +221,10 @@ Common fields: `slug`, `title`, `replace`, and either `expires_in` (seconds or
 
 A document `<op>` is a tool's name without `doc_`, with the same arguments, and
 also `history` (`slug`), `revision` (`slug`, `version`), `undelete` (`slug`),
-`list` with `deleted`, and `import`. Those that change something are for a
-signed-in person only.
+`list` with `deleted`, `read` with `render` (Markdown as HTML, with any HTML in
+the source escaped), and `import` (`slug`, `body`, `format`, `archived`,
+`replace`, `dry_run`). Those that change something are for a signed-in person
+only.
 
 Every write needs `Content-Type: application/json` or an `X-Share-Client`
 header (any value). With a service token:
