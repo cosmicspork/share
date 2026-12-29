@@ -24,7 +24,14 @@
     // Client id of the service token a Tracon node calls /mcp with (not a
     // secret). While it is empty, every write made over /mcp waits for
     // approval on the admin page.
-    "TRACON_CLIENT_ID": "931e1d5a350a4afd1e5ff235aad35826.access"
+    "TRACON_CLIENT_ID": "931e1d5a350a4afd1e5ff235aad35826.access",
+    // The spaces of private documents. Each is a set of its own. "agents"
+    // lists the Access service tokens that may use it, by client id, with the
+    // name to record as the author. A token listed nowhere gets no documents.
+    // Don't rename a space's key once it holds any: its rows carry it.
+    "SPACES": {
+      "personal": { "label": "Personal", "agents": { "931e1d5a350a4afd1e5ff235aad35826.access": "tracon" } }
+    }
   },
 
   "d1_databases": [

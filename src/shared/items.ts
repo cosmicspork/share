@@ -19,6 +19,10 @@ export interface ItemRow {
   created_at: number;
   updated_at: number;
   expires_at: number | null;
+  /** The private document it is a copy of, when it was published from one. */
+  doc_space: string | null;
+  doc_slug: string | null;
+  doc_hash: string | null;
 }
 
 export const nowSeconds = (): number => Math.floor(Date.now() / 1000);

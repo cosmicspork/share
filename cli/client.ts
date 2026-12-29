@@ -160,6 +160,11 @@ export class ShareClient {
     await this.request("DELETE", `/api/pending/${encodeURIComponent(id)}`);
   }
 
+  /** One operation on the private documents of a space, e.g. `read` with `{ slug }`. */
+  doc<T>(space: string, op: string, args: object = {}): Promise<T> {
+    return this.json("POST", `/api/docs/${encodeURIComponent(space)}/${op}`, args);
+  }
+
   private async json<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await this.request(
       method,

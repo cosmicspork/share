@@ -36,7 +36,7 @@ const REPLACE = {
 
 const read = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
-const SIGN_OFF =
+export const SIGN_OFF =
   "Unless share is set to trust your client, this waits on share's own page for the operator to approve it, and answers with state pending.";
 
 export const TOOLS: ToolDefinition[] = [
@@ -200,7 +200,7 @@ function requiredString(args: Args, key: string): string {
 }
 
 /** `expires` as the admin API takes it. "never" only where `never` is allowed. */
-function expiry(value: string | undefined, never: boolean): { expires_in?: string; expires_at?: string | null } {
+export function expiry(value: string | undefined, never: boolean): { expires_in?: string; expires_at?: string | null } {
   if (value === undefined) return {};
   const text = value.trim();
   if (never && text.toLowerCase() === "never") return { expires_at: null };
@@ -322,7 +322,7 @@ const size = (bytes: number): string =>
 
 const when = (iso: string | null | undefined): string => (iso ? iso.replace("T", " ").replace(/\.\d+Z$|Z$/, " UTC") : "never");
 
-function expiresLine(args: Args): string {
+export function expiresLine(args: Args): string {
   const e = expiry(optionalString(args, "expires"), false);
   if (e.expires_in) return `Expires in ${e.expires_in}.`;
   if (e.expires_at) return `Expires at ${when(e.expires_at)}.`;
@@ -330,13 +330,13 @@ function expiresLine(args: Args): string {
 }
 
 /** A fenced block that the text cannot close early. */
-function fenced(text: string, lang = ""): string {
+export function fenced(text: string, lang = ""): string {
   const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
   const fence = "`".repeat(longest + 1);
   return `${fence}${lang}\n${text}\n${fence}`;
 }
 
-function excerpt(text: string, lines = 40, chars = 4000): string {
+export function excerpt(text: string, lines = 40, chars = 4000): string {
   const kept = text.split("\n").slice(0, lines).join("\n").slice(0, chars);
   return kept.length < text.length ? `${kept}\n…` : kept;
 }
@@ -377,7 +377,7 @@ const cell = (text: string): string => {
   return escaped.includes("`") ? `\`\` ${escaped} \`\`` : `\`${escaped}\``;
 };
 
-const PUBLIC = "Anyone with the link can open it, without signing in.";
+export const PUBLIC = "Anyone with the link can open it, without signing in.";
 
 /** What a write would do: what would be published, changed or removed. A pure read. */
 export async function preview(client: ShareClient, name: string, args: Args): Promise<Preview> {

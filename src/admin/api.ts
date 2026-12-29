@@ -13,9 +13,13 @@
 //   GET    /api/pending                           writes asked for over /mcp, oldest first
 //   POST   /api/pending/<id>/approve              run one; only for a person who signed in
 //   DELETE /api/pending/<id>                      discard one
+//   GET    /api/spaces                            the document spaces the caller may use
+//   POST   /api/docs/<space>/<op>                 private documents (./docs)
 //
 // common: { slug?, title?, expires_at?, expires_in?, replace? }
 import type { Env } from "../env";
+import { ShareError } from "../../cli/client";
+import { ToolError } from "../shared/tools";
 import { sweepStaleDrafts } from "../shared/cleanup";
 import { parseDuration } from "../shared/duration";
 import { getItem, type ItemRow, itemToJson, type Kind, KINDS, nowSeconds } from "../shared/items";
@@ -44,8 +48,10 @@ import {
 } from "../shared/storage";
 import type { Identity } from "./auth";
 import { localClient } from "./client";
+import { DOC_PUBLISH, docOp } from "./docs";
 import { ApiError, error, json } from "./http";
 import { approve, discard, listPending } from "./pending";
+import { enter, spacesOf } from "./spaces";
 
 /** Sent by the CLI and the admin page on requests that have no JSON body. */
 export const CLIENT_HEADER = "X-Share-Client";
@@ -67,7 +73,8 @@ export async function handleApi(req: Request, env: Env, pathname: string, who: I
   try {
     return await dispatch(req, env, pathname, who);
   } catch (e) {
-    if (e instanceof ApiError) return error(e.status, e.code, e.message);
+    if (e instanceof ApiError || e instanceof ShareError) return error(e.status, e.code, e.message);
+    if (e instanceof ToolError) return error(400, "bad_request", e.message);
     throw e;
   }
 }
@@ -109,8 +116,21 @@ async function dispatch(req: Request, env: Env, pathname: string, who: Identity 
     if (method === "POST") return commitDraft(env, m[1]!, m[2]!);
     throw methodNotAllowed();
   }
+  if (pathname === "/api/spaces") {
+    if (method !== "GET") throw methodNotAllowed();
+    return json({ spaces: spacesOf(env, person(who)).map((id) => ({ id, label: env.SPACES[id]!.label })) });
+  }
+  if ((m = /^\/api\/docs\/([^/]+)\/([^/]+)$/.exec(pathname))) {
+    if (method !== "POST") throw methodNotAllowed();
+    const caller = enter(env, person(who), m[1]!, "page");
+    return json(await docOp(env, caller, m[2]!, await readJson(req)));
+  }
   if (pathname === "/api/pending") {
-    if (method === "GET") return json({ pending: await listPending(env) });
+    if (method === "GET") {
+      // A write that publishes a document quotes it, so only a person is shown it.
+      const all = await listPending(env);
+      return json({ pending: who?.service ? all.filter((w) => w.tool !== DOC_PUBLISH) : all });
+    }
     throw methodNotAllowed();
   }
   if ((m = /^\/api\/pending\/([^/]+)\/approve$/.exec(pathname))) {
@@ -127,6 +147,12 @@ async function dispatch(req: Request, env: Env, pathname: string, who: Identity 
     return new Response(null, { status: 204 });
   }
   throw new ApiError(404, "not_found", "not found");
+}
+
+/** The Worker's calls to itself carry no caller, and none of them is for documents. */
+function person(who: Identity | null): Identity {
+  if (!who) throw new ApiError(403, "forbidden", "documents need a caller");
+  return who;
 }
 
 const methodNotAllowed = () => new ApiError(405, "method_not_allowed", "method not allowed");
@@ -331,7 +357,8 @@ function writeItemStatement(env: Env, item: NewItem, replace: boolean, now: numb
       kind = excluded.kind, title = excluded.title, target = excluded.target,
       version = excluded.version, content_type = excluded.content_type,
       sandbox = excluded.sandbox, size = excluded.size, file_count = excluded.file_count,
-      updated_at = excluded.updated_at, expires_at = excluded.expires_at`;
+      updated_at = excluded.updated_at, expires_at = excluded.expires_at,
+      doc_space = NULL, doc_slug = NULL, doc_hash = NULL`;
   return env.DB.prepare(replace ? upsert : insert).bind(
     item.slug,
     item.kind,
