@@ -323,6 +323,52 @@ describe("an agent's write", () => {
   });
 });
 
+describe("a preview of an agent's write, for the node's card", () => {
+  const ask = async (name: string, args: object, path = "/mcp") => (await (await rpc("tracon/preview", { name, arguments: args }, HOME, path, ASKED)).json()) as any;
+  const approved = async (name: string, args: object, token: string) =>
+    (await (await rpc("tools/call", { name, arguments: args, _meta: { tracon: { preview_token: token } } }, HOME, "/mcp", ASKED)).json()) as any;
+
+  it("shows each write, and changes nothing", async () => {
+    const made = (await ask("doc_write", { slug: "note-v", body: "# V\n\none" })).result;
+    expect(made).toMatchObject({ previewable: true, summary: "create Personal document note-v" });
+    expect(made.body).toContain("one");
+    expect((await doc("list")).docs).toEqual([]);
+    const { hash } = await doc("write", { slug: "note-v", body: "# V\n\none" });
+    expect((await ask("doc_write", { slug: "note-v", body: "# V\n\ntwo" })).result.summary).toBe("replace Personal document note-v");
+    const edit = (await ask("doc_edit", { slug: "note-v", if_hash: hash, edits: [{ old_str: "one", new_str: "uno" }] })).result;
+    expect(edit.body).toContain("uno");
+    expect((await ask("doc_archive", { slug: "note-v", archived: true })).result.summary).toBe("archive Personal document note-v");
+    expect((await ask("doc_delete", { slug: "note-v" })).result.summary).toBe("delete Personal document note-v");
+    expect((await ask("doc_publish", { slug: "note-v", public_slug: "v" })).result.summary).toBe("publish Personal document note-v at v");
+    expect((await ask("doc_read", { slug: "note-v" })).result).toMatchObject({ previewable: false, token: null });
+    expect(await doc("read", { slug: "note-v" })).toMatchObject({ body: "# V\n\none", version: 1, archived: false });
+  });
+
+  it("refuses what the write would refuse", async () => {
+    expect((await ask("doc_delete", { slug: "note-none" })).error.code).toBe(-32003);
+    expect((await ask("doc_write", { slug: "Not A Slug", body: "x" })).error.code).toBe(-32003);
+  });
+
+  it("keeps an approved write to the document the card showed", async () => {
+    await doc("write", { slug: "note-s", body: "one" });
+    const { token } = (await ask("doc_write", { slug: "note-s", body: "from the agent" })).result;
+    await doc("write", { slug: "note-s", body: "the operator got there first" });
+    expect((await approved("doc_write", { slug: "note-s", body: "from the agent" }, token)).error).toMatchObject({ code: -32002, data: { stale: true } });
+    expect((await doc("read", { slug: "note-s" })).body).toBe("the operator got there first");
+    const fresh = (await ask("doc_write", { slug: "note-s", body: "from the agent" })).result.token;
+    expect((await approved("doc_write", { slug: "note-s", body: "from the agent" }, fresh)).result.isError).toBeUndefined();
+    expect(await doc("read", { slug: "note-s" })).toMatchObject({ body: "from the agent", updated_by: "agent:home" });
+  });
+
+  it("keeps an approved publish to the body the card showed", async () => {
+    await doc("write", { slug: "note-q", body: "safe to publish" });
+    const { token } = (await ask("doc_publish", { slug: "note-q", public_slug: "q" })).result;
+    await doc("write", { slug: "note-q", body: "now with a secret" });
+    expect((await approved("doc_publish", { slug: "note-q", public_slug: "q" }, token)).error).toMatchObject({ code: -32002, data: { stale: true } });
+    expect((await send(`${CONTENT}/q`)).status).toBe(404);
+  });
+});
+
 describe("an import", () => {
   const bring = (args: object, claims: Claims = PERSON) => api("import", { slug: "note-i", ...args }, claims).then((r) => ok(r)).then((r) => r.result);
 

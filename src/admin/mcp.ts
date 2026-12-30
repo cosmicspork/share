@@ -9,13 +9,17 @@
 // token TRACON_CLIENT_ID names, because the node asks the operator before it
 // sends one. Anyone else's is refused: share asks nobody itself, so that the
 // operator is asked in one place.
+//
+// For the card the node asks with, `tracon/preview` says what a write would do
+// (a node asks it where the server's entry sets `preview`). The approved call
+// brings that preview's token back, and is applied only against what it showed.
 import { ShareError } from "../../cli/client";
 import type { Env } from "../env";
 import { MAX_MCP_BYTES } from "../shared/limits";
-import { call, REFUSED, ToolError, TOOLS, WRITES } from "../shared/tools";
+import { call, type Preview, preview, REFUSED, ToolError, TOOLS, WRITES } from "../shared/tools";
 import type { Identity } from "./auth";
 import { localClient } from "./client";
-import { DOC_TOOLS, DOC_WRITES, docOp, isDocTool } from "./docs";
+import { DOC_TOOLS, DOC_WRITES, docOp, docWrite, isDocTool, previewDoc } from "./docs";
 import { ApiError, error, json } from "./http";
 import { type Caller, enter, spacesOf } from "./spaces";
 
@@ -31,7 +35,7 @@ interface Message {
   jsonrpc?: unknown;
   id?: unknown;
   method?: unknown;
-  params?: { protocolVersion?: unknown; name?: unknown; arguments?: unknown };
+  params?: { protocolVersion?: unknown; name?: unknown; arguments?: unknown; _meta?: { tracon?: { preview_token?: unknown } } };
 }
 
 const errorResult = (text: string) => ({ content: [{ type: "text", text }], isError: true });
@@ -110,13 +114,34 @@ export async function handleMcp(req: Request, env: Env, who: Identity, named: st
       }
       const args = message.params?.arguments ?? {};
       if (typeof args !== "object" || Array.isArray(args)) return rpcError(message.id, -32602, "arguments must be an object");
+      const shown = message.params?._meta?.tracon?.preview_token;
+      const token = typeof shown === "string" ? shown : undefined;
       try {
-        const out = docs && isDocTool(name) ? await runDoc(env, who, docs, name, args as Record<string, unknown>) : await run(env, who, name, args as Record<string, unknown>);
+        const out =
+          docs && isDocTool(name) ? await runDoc(env, who, docs, name, args as Record<string, unknown>, token) : await run(env, who, name, args as Record<string, unknown>, token);
         return answer({ content: [{ type: "text", text: JSON.stringify(out, null, 2) }] });
       } catch (e) {
+        // What the card showed has moved: the node reads `data.stale`, and asks again.
+        if (e instanceof ToolError && e.data !== undefined) return rpcError(message.id, e.code, e.message, 200, e.data);
         if (e instanceof ToolError) return answer(errorResult(e.message));
         if (e instanceof ApiError) return answer(errorResult(`${e.code}: ${e.message}`));
         if (e instanceof ShareError) return answer(errorResult(`${e.code}: ${e.message}`));
+        throw e;
+      }
+    }
+    case "tracon/preview": {
+      const name = message.params?.name;
+      if (typeof name !== "string" || !tools.some((t) => t.name === name)) {
+        return rpcError(message.id, -32602, `share has no tool ${String(name)}`);
+      }
+      const args = message.params?.arguments ?? {};
+      if (typeof args !== "object" || Array.isArray(args)) return rpcError(message.id, -32602, "arguments must be an object");
+      try {
+        return answer(bounded(await show(env, docs, name, args as Record<string, unknown>)));
+      } catch (e) {
+        // A write that would be refused: the card says so in place of a preview.
+        if (e instanceof ToolError) return rpcError(message.id, e.code, e.message);
+        if (e instanceof ApiError || e instanceof ShareError) return rpcError(message.id, REFUSED, `${e.code}: ${e.message}`);
         throw e;
       }
     }
@@ -125,15 +150,39 @@ export async function handleMcp(req: Request, env: Env, who: Identity, named: st
   }
 }
 
-async function run(env: Env, who: Identity, name: string, args: Record<string, unknown>): Promise<unknown> {
+async function run(env: Env, who: Identity, name: string, args: Record<string, unknown>, token?: string): Promise<unknown> {
   if (WRITES.has(name)) asked(env, who);
-  return call(localClient(env), name, args);
+  return call(localClient(env), name, args, token);
+}
+
+/** What a call would do. A pure read, so anyone who can call the tool may ask. */
+async function show(env: Env, docs: Caller | null, name: string, args: Record<string, unknown>): Promise<Preview> {
+  if (docs && isDocTool(name)) {
+    if (DOC_WRITES.has(name)) return previewDoc(env, docs.space, name, args);
+  } else if (WRITES.has(name)) return preview(localClient(env), name, args);
+  return { previewable: false, summary: `${name}: a read`, body: "A read: it changes nothing.", token: null };
+}
+
+/** A card takes 256 KiB of preview. Past that the node would refuse the answer, and the card could not be allowed. */
+const MAX_PREVIEW_BYTES = 200 * 1024;
+const CUT = "\n\n… The rest is not shown here: the call is too large for a card. Its exact arguments are on the card.";
+
+function bounded(shown: Preview): Preview {
+  const bytes = new TextEncoder().encode(shown.body);
+  if (bytes.byteLength <= MAX_PREVIEW_BYTES) return shown;
+  // Cut on a character, and close a code block the cut left open.
+  const kept = new TextDecoder().decode(bytes.slice(0, MAX_PREVIEW_BYTES)).replace(/\uFFFD+$/, "");
+  const fences = [...kept.matchAll(/^(`{3,})/gm)];
+  const open = fences.length % 2 === 1 ? `\n${fences[fences.length - 1]![1]}` : "";
+  const { changes: _dropped, ...rest } = shown;
+  return { ...rest, body: kept + open + CUT };
 }
 
 /** A document tool, in the caller's space. */
-async function runDoc(env: Env, who: Identity, caller: Caller, name: string, args: Record<string, unknown>): Promise<unknown> {
-  if (DOC_WRITES.has(name)) asked(env, who);
-  return docOp(env, caller, name.slice("doc_".length), args, "agent");
+async function runDoc(env: Env, who: Identity, caller: Caller, name: string, args: Record<string, unknown>, token?: string): Promise<unknown> {
+  if (!DOC_WRITES.has(name)) return docOp(env, caller, name.slice("doc_".length), args, "agent");
+  asked(env, who);
+  return docWrite(env, caller, name, args, token);
 }
 
 /** Refuse a write nobody is known to have been asked about. A person's own MCP client is an agent too. */
@@ -152,5 +201,5 @@ function asksFirst(env: Env, who: Identity): boolean {
   return node !== "" && who.service === node;
 }
 
-const rpcError = (id: unknown, code: number, message: string, status = 200): Response =>
-  json({ jsonrpc: "2.0", id, error: { code, message } }, status);
+const rpcError = (id: unknown, code: number, message: string, status = 200, data?: unknown): Response =>
+  json({ jsonrpc: "2.0", id, error: { code, message, ...(data === undefined ? {} : { data }) } }, status);
