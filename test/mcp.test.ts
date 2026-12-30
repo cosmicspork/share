@@ -171,3 +171,48 @@ describe("a write from anyone else", () => {
     expect((await admin("DELETE", "/api/pending/x")).status).toBe(404);
   });
 });
+
+describe("a preview, for the node's card", () => {
+  const preview = (name: string, args: Record<string, unknown>, claims?: Record<string, unknown>) => rpc("tracon/preview", { name, arguments: args }, claims);
+  const approved = (name: string, args: Record<string, unknown>, token: string) =>
+    rpc("tools/call", { name, arguments: args, _meta: { tracon: { preview_token: token } } });
+
+  it("says what a write would do, and writes nothing", async () => {
+    const { result } = await preview("publish_paste", { content: "# hi", slug: "pv" });
+    expect(result).toMatchObject({ previewable: true, summary: expect.stringContaining("paste pv") });
+    expect(result.body).toContain("# hi");
+    expect(typeof result.token).toBe("string");
+    expect((await send(`${CONTENT}/pv`)).status).toBe(404);
+    expect((await preview("publish_link", { url: "https://example.com/" })).result.token).toBeNull();
+  });
+
+  it("answers for a read, which has nothing to show", async () => {
+    expect((await preview("list", {})).result).toMatchObject({ previewable: false, token: null });
+    expect((await preview("nope", {})).error?.code).toBe(-32602);
+  });
+
+  it("refuses what the write would refuse", async () => {
+    await tool("publish_paste", { content: "a", slug: "pv-taken" });
+    const { error } = await preview("publish_paste", { content: "b", slug: "pv-taken" });
+    expect(error).toMatchObject({ code: -32003, message: expect.stringContaining("taken") });
+    expect((await preview("delete", { slug: "pv-none" })).error?.code).toBe(-32003);
+  });
+
+  it("applies an approved write only against what the card showed", async () => {
+    await tool("publish_paste", { content: "one", slug: "pv-move" });
+    const shown = (await preview("update", { slug: "pv-move", title: "T" })).result;
+    expect(shown.changes).toEqual([{ field: "title", kind: "text", before: null, after: "T", argument: "title" }]);
+    await tool("publish_paste", { content: "another", slug: "pv-move", replace: true });
+    const stale = await approved("update", { slug: "pv-move", title: "T" }, shown.token);
+    expect(stale.error).toMatchObject({ code: -32002, data: { stale: true } });
+    expect((await tool("show", { slug: "pv-move" })).title).toBeNull();
+    const fresh = (await preview("update", { slug: "pv-move", title: "T" })).result;
+    expect((await approved("update", { slug: "pv-move", title: "T" }, fresh.token)).result.isError).toBeUndefined();
+    expect((await tool("show", { slug: "pv-move" })).title).toBe("T");
+  });
+
+  it("keeps what it shows within what a card takes", async () => {
+    const { result } = await preview("publish_paste", { content: "é".repeat(400_000) });
+    expect(new TextEncoder().encode(result.body).byteLength).toBeLessThan(256 * 1024);
+  });
+});

@@ -104,6 +104,13 @@ A write from any other caller, your own MCP client included, is refused, and so
 is every write while that variable is empty. share keeps no approvals of its
 own, so you are asked in one place: Tracon's cards.
 
+share can say on that card what the write would do. It answers Tracon's
+`tracon/preview` for every tool: what would be published, changed or removed,
+or the document's new text. The approved call brings back the preview's token,
+and share applies it only while the item or document is as the card showed it.
+Otherwise nothing is written and Tracon asks again. A preview is a read and
+changes nothing, so anyone who can call a tool may ask for one.
+
 For what is published, this guards `/mcp` only. A service token that can reach
 `/mcp` can also publish through `/api`, which asks nobody, so give one only to a client you trust with that.
 
@@ -146,7 +153,9 @@ For what is published, this guards `/mcp` only. A service token that can reach
 
    The tools keep their names, such as `share__list`. Keep every write under
    `ask`: share asks nobody itself. The cards show the call's exact
-   arguments.
+   arguments. With Tracon 0.83 or later, add `preview = true` and they show
+   share's preview in their place, which a card then needs before it can be
+   allowed.
 
 ## CLI
 

@@ -8,7 +8,7 @@ import type { Env } from "../env";
 import { DOC_KINDS, type DocFormat, htmlText, isDocSlug, kindOf, OTHER, sections, titleOf } from "../shared/doc-kinds";
 import { type ItemRow, isExpired, nowSeconds } from "../shared/items";
 import { DELETED_DOC_SECONDS, MAX_DOC_BYTES } from "../shared/limits";
-import { expiry, SIGN_OFF, type ToolDefinition } from "../shared/tools";
+import { excerpt, expiresLine, expiry, fenced, type Preview, PUBLIC, SIGN_OFF, STALE, ToolError, type ToolDefinition } from "../shared/tools";
 import { renderMarkdown } from "../markdown";
 import { localClient } from "./client";
 import { ApiError } from "./http";
@@ -399,6 +399,8 @@ interface Publishing {
   /** The document's public item, which publishing again replaces. */
   item: ItemRow | null;
   slug: string | undefined;
+  /** What it was decided on: the exact body, and what is public now. */
+  token: string;
 }
 
 async function publishing(env: Env, space: string, args: Args): Promise<Publishing> {
@@ -410,11 +412,34 @@ async function publishing(env: Env, space: string, args: Args): Promise<Publishi
   if (item && asked && asked !== item.slug) {
     throw new ApiError(409, "already_public", `${doc.slug} is public at ${item.slug}; delete that item first to publish it somewhere else`);
   }
-  return { doc, item, slug: item?.slug ?? asked };
+  return { doc, item, slug: item?.slug ?? asked, token: JSON.stringify({ hash: doc.hash, item: item && [item.slug, item.doc_hash, item.updated_at] }) };
 }
 
-async function publish(env: Env, space: string, args: Args) {
-  const { doc, item, slug } = await publishing(env, space, args);
+/** What publishing would make public. */
+async function previewPublish(env: Env, space: string, args: Args): Promise<Preview> {
+  const { doc, item, slug, token } = await publishing(env, space, args);
+  if (!item && slug && (await env.DB.prepare("SELECT 1 FROM items WHERE slug = ?").bind(slug).first())) {
+    throw new ApiError(409, "slug_exists", `${slug} is taken`);
+  }
+  const label = env.SPACES[space]!.label;
+  return {
+    previewable: true,
+    summary: `publish ${label} document ${doc.slug} at ${slug ?? "a random slug"}`,
+    body: [
+      `Makes a public copy of the private document **${doc.title}** (\`${doc.slug}\`, ${label}). ${PUBLIC} Later edits stay private until it is published again.`,
+      item ? `Replaces the copy published ${iso(item.updated_at)}.` : "",
+      item && text(args, "expires") === undefined ? "Its expiry stays as it is." : expiresLine(args),
+      fenced(excerpt(doc.body, 200, 20_000), doc.format),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+    token,
+  };
+}
+
+async function publish(env: Env, space: string, args: Args, token?: string | null) {
+  const { doc, item, slug, token: now } = await publishing(env, space, args);
+  if (token && token !== now) throw new ToolError(STALE, "the document or its public copy changed since the card was shown; nothing was published. Call again for a fresh card.", { stale: true });
   const asked = expiry(text(args, "expires"), true);
   const kept = item && item.expires_at !== null && !isExpired(item) ? { expires_at: iso(item.expires_at) } : {};
   const expires = text(args, "expires") === undefined ? kept : asked.expires_at === null ? {} : (asked as { expires_in?: string; expires_at?: string });
@@ -428,6 +453,63 @@ async function publish(env: Env, space: string, args: Args) {
     .bind(space, doc.slug, doc.hash, made.slug, made.kind, Math.floor(Date.parse(made.updated_at) / 1000))
     .run();
   return { slug: made.slug, kind: made.kind, url: made.url, title: made.title, document: doc.slug, hash: doc.hash, expires_at: made.expires_at };
+}
+
+// ---- what a card shows ----------------------------------------------------
+
+/** What a card was decided on: the document as it stood, or that there was none. */
+const stateOf = (doc: DocRow | null): string => JSON.stringify(doc && doc.deleted_at === null ? { hash: doc.hash, archived: doc.archived } : null);
+
+/** What a write would do, for the operator to read before allowing it. A pure read, and it refuses what the write would. */
+export async function previewDoc(env: Env, space: string, name: string, args: Args): Promise<Preview> {
+  if (name === "doc_publish") return previewPublish(env, space, args);
+  const slug = slugOf(args);
+  const was = await find(env, space, slug);
+  const doc = was?.deleted_at === null ? was : null;
+  const ifHash = text(args, "if_hash");
+  if (!doc && (name !== "doc_write" || ifHash)) throw missing(slug);
+  if (doc && ifHash && doc.hash !== ifHash) throw changed(doc.hash);
+  const which = `${env.SPACES[space]!.label} document ${slug}`;
+  const named = doc ? `**${doc.title}** (\`${slug}\`)` : `\`${slug}\``;
+  const shown = (verb: string, ...body: string[]): Preview => ({ previewable: true, summary: `${verb} ${which}`, body: body.join("\n\n"), token: stateOf(was) });
+  switch (name) {
+    case "doc_write": {
+      const body = bodyOf(args);
+      const format = formatOf(args);
+      return shown(doc ? "replace" : "create", `${doc ? "Replaces" : "Creates"} the private document ${named}.${doc ? " Its present text is kept in its history." : ""}`, fenced(excerpt(body, 5000, 200_000), format));
+    }
+    case "doc_edit": {
+      if (!ifHash) throw bad("if_hash is required: pass the hash doc_read returned");
+      bodyOf({ body: applyEdits(doc!.body, args.edits) });
+      const edits = args.edits as { old_str: string; new_str: string }[];
+      return shown("edit", `Changes the private document ${named}. Its present text is kept in its history.`, ...edits.flatMap((e, i) => [`**Change ${i + 1}**, from:`, fenced(e.old_str), "to:", fenced(e.new_str)]));
+    }
+    case "doc_archive": {
+      const archived = flag(args, "archived");
+      if (archived === undefined) throw bad("archived is required: true to archive the document, false to restore it");
+      return shown(archived ? "archive" : "restore", archived ? `Archives ${named}: it can still be read, but is left out of lists and search.` : `Restores ${named} from the archive.`);
+    }
+    case "doc_delete":
+      return shown("delete", `Deletes ${named}. It can be brought back for 30 days.`);
+    default:
+      throw new ToolError(-32602, `${name} changes nothing to preview`);
+  }
+}
+
+/**
+ * An agent's write. `token` is the one its card's preview carried, when the
+ * node sent one: the write is applied only while the document is as the
+ * operator was shown it.
+ */
+export async function docWrite(env: Env, who: Caller, name: string, args: Args, token?: string): Promise<unknown> {
+  const op = name.slice("doc_".length);
+  if (token === undefined) return docOp(env, who, op, args, "agent");
+  if (name === "doc_publish") return publish(env, who.space, args, token);
+  const was = await find(env, who.space, slugOf(args));
+  if (stateOf(was) !== token) throw new ToolError(STALE, "the document changed since the card was shown; nothing was written. Call again for a fresh card.", { stale: true });
+  // Pinned to that state, so a write that lands in between is refused too.
+  const pinned = was?.deleted_at === null ? { ...args, if_hash: was.hash } : args;
+  return docOp(env, who, op, pinned, "agent");
 }
 
 // ---- the operations --------------------------------------------------------
