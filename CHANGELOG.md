@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.1.0](https://github.com/cosmicspork/share/compare/v2.0.0...v2.1.0) (2026-12-30)
+
+
+### Features
+
+* keep private documents, in separate spaces ([#47](https://github.com/cosmicspork/share/issues/47)) ([84f43a3](https://github.com/cosmicspork/share/commit/84f43a3016d72899cb603b7db818d88b5d95b12a))
+* read, edit and import private documents on the admin page ([#51](https://github.com/cosmicspork/share/issues/51)) ([2e4884c](https://github.com/cosmicspork/share/commit/2e4884c524f75b4babb0afdbc8c2140f5bfbc8c0))
+* say what a write would do on the node's card, and apply it only against that ([#52](https://github.com/cosmicspork/share/issues/52)) ([e8492b4](https://github.com/cosmicspork/share/commit/e8492b4bb68f557ea07109274783bdca7a220983))
+
 ## [2.0.0](https://github.com/cosmicspork/share/compare/v1.5.0...v2.0.0) (2026-12-28)
 
 
