@@ -8,7 +8,7 @@ type Edits = Record<string, unknown>[];
 const versionOf = async (slug: string): Promise<string> => (await tool("show", { slug })).version;
 const edit = async (slug: string, edits: Edits, more: Record<string, unknown> = {}) => tool("bundle_edit", { slug, if_version: await versionOf(slug), edits, ...more });
 const page = async (path: string) => (await send(`${CONTENT}/${path}`)).text();
-const utf8 = (bytes: Uint8Array | undefined) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+const utf8 = (bytes: Uint8Array | undefined) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
 
 /** Publish files of any bytes. */
 async function bundle(slug: string, files: Record<string, string | Uint8Array>, body: Record<string, unknown> = {}) {
