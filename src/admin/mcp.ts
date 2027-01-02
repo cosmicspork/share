@@ -20,6 +20,7 @@ import { call, type Preview, preview, REFUSED, ToolError, TOOLS, WRITES } from "
 import type { Identity } from "./auth";
 import { localClient } from "./client";
 import { DOC_TOOLS, DOC_WRITES, docOp, docWrite, isDocTool, previewDoc } from "./docs";
+import { editBundle, previewEdit } from "./edit";
 import { ApiError, error, json } from "./http";
 import { readItem } from "./read";
 import { type Caller, enter, spacesOf } from "./spaces";
@@ -154,6 +155,7 @@ export async function handleMcp(req: Request, env: Env, who: Identity, named: st
 async function run(env: Env, who: Identity, name: string, args: Record<string, unknown>, token?: string): Promise<unknown> {
   if (WRITES.has(name)) asked(env, who);
   if (name === "read") return readItem(env, args);
+  if (name === "bundle_edit") return editBundle(env, args, token);
   return call(localClient(env), name, args, token);
 }
 
@@ -161,7 +163,8 @@ async function run(env: Env, who: Identity, name: string, args: Record<string, u
 async function show(env: Env, docs: Caller | null, name: string, args: Record<string, unknown>): Promise<Preview> {
   if (docs && isDocTool(name)) {
     if (DOC_WRITES.has(name)) return previewDoc(env, docs.space, name, args);
-  } else if (WRITES.has(name)) return preview(localClient(env), name, args);
+  } else if (name === "bundle_edit") return previewEdit(env, args);
+  else if (WRITES.has(name)) return preview(localClient(env), name, args);
   return { previewable: false, summary: `${name}: a read`, body: "A read: it changes nothing.", token: null };
 }
 
