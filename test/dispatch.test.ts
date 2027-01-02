@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import contentSource from "../src/content.ts?raw";
+import uploadSource from "../src/upload.ts?raw";
 import { accessToken, admin, ADMIN, CONTENT, ok, send } from "./helpers";
 
 describe("host dispatch", () => {
@@ -40,7 +41,7 @@ describe("host dispatch", () => {
   });
 
   it("keeps the content module free of admin imports", () => {
-    const imports = [...contentSource.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
+    const imports = [contentSource, uploadSource].flatMap((source) => [...source.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]));
     expect(imports.length).toBeGreaterThan(0);
     expect(imports.filter((i) => i!.includes("admin"))).toEqual([]);
   });

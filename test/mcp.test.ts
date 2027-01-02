@@ -41,7 +41,7 @@ describe("the MCP endpoint", () => {
 
   it("lists the tools, and none reads a file from a machine's disk", async () => {
     const { tools } = (await rpc("tools/list")).result;
-    expect(tools.map((t: { name: string }) => t.name)).toEqual(["list", "show", "read", "publish_bundle", "bundle_edit", "publish_paste", "publish_link", "update", "delete"]);
+    expect(tools.map((t: { name: string }) => t.name)).toEqual(["list", "show", "read", "publish_bundle", "upload_start", "publish_upload", "bundle_edit", "publish_paste", "publish_link", "update", "delete"]);
     const said = JSON.stringify(tools);
     expect(said).not.toContain("source_path");
     expect(said).not.toContain("source_dir");

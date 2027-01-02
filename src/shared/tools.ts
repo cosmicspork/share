@@ -1,14 +1,14 @@
 // share's agent tools, as the Worker's /mcp offers them (src/admin/mcp.ts).
-// They speak to share through the admin API's client, but for `read` and
-// `bundle_edit`, which work on the stored files themselves (src/admin/read.ts
-// and edit.ts).
+// They speak to share through the admin API's client, but for those that work
+// on stored files themselves: `read`, `bundle_edit`, `upload_start` and
+// `publish_upload` (src/admin/read.ts, edit.ts and uploads.ts).
 //
 // `preview` says what a write would make public (or stop being), for the
 // operator to read before they allow it. The allowed call is applied against
 // that preview: if the item it showed has changed since, nothing is written
 // and the call is refused as stale.
 import { bundleProblem } from "./bundle";
-import { MAX_BUNDLE_FILES, MAX_EDITS, MAX_MCP_BYTES, MAX_PASTE_BYTES, MAX_READ_BYTES } from "./limits";
+import { MAX_BUNDLE_FILES, MAX_EDITS, MAX_MCP_BYTES, MAX_PASTE_BYTES, MAX_READ_BYTES, MAX_UPLOAD_BYTES } from "./limits";
 import { normalizePath } from "./paths";
 import { type BundleFile, type CommonOptions, type Item, ShareClient, ShareError } from "./client";
 
@@ -89,6 +89,7 @@ export const TOOLS: ToolDefinition[] = [
       "Give every file with its content: text as written; binary files such as images and fonts base64-encoded with encoding base64. " +
       "index.html at the root is the page served at the URL. " +
       `At most ${MAX_BUNDLE_FILES} files, and ${MAX_MCP_BYTES / 1024 / 1024} MiB for the whole call. ` +
+      "For files that are on a disk, upload_start takes a zip of them instead. " +
       "Pages are sandboxed unless sandbox is false: scripts run, but with no cookies, storage or same-origin requests. " +
       SIGN_OFF,
     inputSchema: {
@@ -117,6 +118,45 @@ export const TOOLS: ToolDefinition[] = [
         replace: REPLACE,
       },
       required: ["files"],
+    },
+    annotations: write,
+  },
+  {
+    name: "upload_start",
+    description:
+      "Get a one-time link to send a zip of a static site to, from a shell that has its files: the way to publish one that is large or has binary files without writing it out in a call. " +
+      "Zip the files with index.html at the zip's root, give the zip's size and SHA-256 here, and within 15 minutes send it: curl --fail-with-body -T site.zip <url>. " +
+      "The answer lists the files, or says what is wrong, and the link can then be used again. Nothing is public until publish_upload, within a day. " +
+      "Keep the url to yourself: whoever has it can send the zip. " +
+      "It runs only when called through the operator's Tracon node; from any other client it is refused.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        size: { type: "integer", minimum: 1, maximum: MAX_UPLOAD_BYTES, description: "The zip's length in bytes." },
+        sha256: string("The zip's SHA-256 in hex, as sha256sum prints it."),
+      },
+      required: ["size", "sha256"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "publish_upload",
+    description:
+      "Publish the zip sent to an upload_start link as a static site, at a public URL anyone with the link can open. " +
+      "With replace, a title, expiry or sandbox setting left out stays as it is. " +
+      SIGN_OFF,
+    inputSchema: {
+      type: "object",
+      properties: {
+        upload_id: string("The upload_id that upload_start gave."),
+        sha256: string("The zip's SHA-256 again: an upload with another is refused."),
+        slug: NEW_SLUG,
+        title: string('A title, shown in the operator\'s library. At most 200 characters; "" for none.'),
+        expires: string('When it stops being served: a duration ("36h", "7d", "2w"), an ISO 8601 time, or "never".'),
+        sandbox: { type: "boolean", description: "Serve the pages sandboxed, as a new site is unless you say. false only for pages you wrote and the operator trusts." },
+        replace: REPLACE,
+      },
+      required: ["upload_id", "sha256"],
     },
     annotations: write,
   },
@@ -220,7 +260,7 @@ export const TOOLS: ToolDefinition[] = [
   },
 ];
 
-/** The tools that change something: each needs the operator's approval. */
+/** The tools that change something: each is taken only from the node, which asks the operator first. */
 export const WRITES: ReadonlySet<string> = new Set(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name));
 
 /** A refusal the agent can act on: bad arguments, a taken slug. */
@@ -352,7 +392,7 @@ function linkTarget(args: Args): string {
 }
 
 /** The item at `slug`, or null when there is none. */
-async function current(client: ShareClient, slug: string): Promise<Item | null> {
+export async function current(client: ShareClient, slug: string): Promise<Item | null> {
   try {
     return await client.get(slug);
   } catch (e) {
@@ -373,19 +413,21 @@ export function tokenOf(slug: string | undefined, item: Item | null): string | n
   return JSON.stringify({ slug, kind, updated_at, version, size, title, target, expires_at, sandbox });
 }
 
-/** The token a write would be checked against now. */
-async function stateToken(client: ShareClient, args: Args): Promise<string | null> {
+/** Refuse an approved write when the item it names is no longer as its card showed it. No token: there was no preview. */
+export async function requireUnchanged(client: ShareClient, args: Args, previewToken: string | undefined): Promise<void> {
+  if (previewToken === undefined) return;
   const slug = optionalString(args, "slug");
-  return tokenOf(slug || undefined, slug ? await current(client, slug) : null);
+  if (tokenOf(slug || undefined, slug ? await current(client, slug) : null) === previewToken) return;
+  throw new ToolError(STALE, "the item has changed since the card was shown; nothing was written. Call again for a fresh card.", { stale: true });
 }
 
 export const size = (bytes: number): string =>
   bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 
-const when = (iso: string | null | undefined): string => (iso ? iso.replace("T", " ").replace(/\.\d+Z$|Z$/, " UTC") : "never");
+export const when = (iso: string | null | undefined): string => (iso ? iso.replace("T", " ").replace(/\.\d+Z$|Z$/, " UTC") : "never");
 
 export function expiresLine(args: Args): string {
-  const e = expiry(optionalString(args, "expires"), false);
+  const e = expiry(optionalString(args, "expires"), true);
   if (e.expires_in) return `Expires in ${e.expires_in}.`;
   if (e.expires_at) return `Expires at ${when(e.expires_at)}.`;
   return "Never expires: it stays until deleted.";
@@ -399,7 +441,8 @@ export function fenced(text: string, lang = ""): string {
 }
 
 export function excerpt(text: string, lines = 40, chars = 4000): string {
-  const kept = text.split("\n").slice(0, lines).join("\n").slice(0, chars);
+  // Cut first: a file can be megabytes of lines. Nor may a cut leave half a character.
+  const kept = text.slice(0, chars).split("\n").slice(0, lines).join("\n").replace(/[\uD800-\uDBFF]$/, "");
   return kept.length < text.length ? `${kept}\n…` : kept;
 }
 
@@ -427,11 +470,17 @@ async function target(
   return {
     where: `${kind} ${slug}, replacing a ${existing.kind}`,
     lines: [
-      `**Replaces** the ${existing.kind} at ${existing.url}${existing.title ? ` ("${existing.title}")` : ""}, published ${when(existing.created_at)}. Its content is deleted.`,
+      `**Replaces** the ${existing.kind} at ${existing.url}${existing.title ? ` (${inline(existing.title)})` : ""}, published ${when(existing.created_at)}. Its content is deleted.`,
     ],
     token: tokenOf(slug, existing),
   };
 }
+
+/** Text from a call in a line of the card, where it can be neither Markdown nor a line of its own. */
+export const inline = (text: string): string => {
+  const line = text.replace(/[\s\p{Cc}]+/gu, " ");
+  return line.includes("`") ? `\`\` ${line.replace(/``+/g, "`")} \`\`` : `\`${line}\``;
+};
 
 /** A table cell's code span: a pipe would end the cell, a backtick the span. */
 export const cell = (text: string): string => {
@@ -441,40 +490,45 @@ export const cell = (text: string): string => {
 
 export const PUBLIC = "Anyone with the link can open it, without signing in.";
 
+/** What publishing these files as a bundle would do. `settings` says the title and the expiry. */
+export async function previewBundle(client: ShareClient, files: DecodedFile[], args: Args, sandbox: boolean, settings: string[]): Promise<Preview> {
+  const total = files.reduce((n, f) => n + f.bytes.byteLength, 0);
+  const { where, lines, token } = await target(client, "bundle", args);
+  // More than the excerpt shows, and no more than that of what can be 16 MiB.
+  const index = new TextDecoder().decode(files.find((f) => f.path === "index.html")!.bytes.subarray(0, 32 * 1024));
+  return {
+    previewable: true,
+    summary: `publish ${where}: ${files.length} file(s), ${size(total)}`,
+    body: [
+      `Publishes a static site at a public URL. ${PUBLIC}`,
+      ...lines,
+      ...settings,
+      sandbox
+        ? "Sandboxed: its scripts run without cookies, storage or same-origin requests."
+        : "**Not sandboxed**: its scripts run with the content host's own origin.",
+      "",
+      "| File | Size |",
+      "|---|---|",
+      ...files.map((f) => `| ${cell(f.path)} | ${size(f.bytes.byteLength)} |`),
+      "",
+      "`index.html`:",
+      "",
+      fenced(excerpt(index), "html"),
+    ]
+      .filter((l, i, all) => l !== "" || all[i - 1] !== "")
+      .join("\n"),
+    token,
+  };
+}
+
 /** What a write would do: what would be published, changed or removed. A pure read. */
 export async function preview(client: ShareClient, name: string, args: Args): Promise<Preview> {
   switch (name) {
     case "publish_bundle": {
       const files = bundleFiles(args);
       common(args);
-      const sandbox = optionalBool(args, "sandbox") ?? true;
-      const total = files.reduce((n, f) => n + f.bytes.byteLength, 0);
-      const { where, lines, token } = await target(client, "bundle", args);
-      const index = new TextDecoder().decode(files.find((f) => f.path === "index.html")!.bytes);
-      return {
-        previewable: true,
-        summary: `publish ${where}: ${files.length} file(s), ${size(total)}`,
-        body: [
-          `Publishes a static site at a public URL. ${PUBLIC}`,
-          ...lines,
-          optionalString(args, "title") ? `Title: ${optionalString(args, "title")}` : "",
-          expiresLine(args),
-          sandbox
-            ? "Sandboxed: its scripts run without cookies, storage or same-origin requests."
-            : "**Not sandboxed**: its scripts run with the content host's own origin.",
-          "",
-          "| File | Size |",
-          "|---|---|",
-          ...files.map((f) => `| ${cell(f.path)} | ${size(f.bytes.byteLength)} |`),
-          "",
-          "`index.html`:",
-          "",
-          fenced(excerpt(index), "html"),
-        ]
-          .filter((l, i, all) => l !== "" || all[i - 1] !== "")
-          .join("\n"),
-        token,
-      };
+      const title = optionalString(args, "title");
+      return previewBundle(client, files, args, optionalBool(args, "sandbox") ?? true, [title ? `Title: ${inline(title)}` : "", expiresLine(args)]);
     }
     case "publish_paste": {
       const paste = pasteContent(args);
@@ -544,7 +598,7 @@ export async function preview(client: ShareClient, name: string, args: Args): Pr
         previewable: true,
         summary: `delete ${item.kind} ${slug}`,
         body: [
-          `Deletes ${item.url}${item.title ? ` ("${item.title}")` : ""}: the URL stops working at once and its content is removed.`,
+          `Deletes ${item.url}${item.title ? ` (${inline(item.title)})` : ""}: the URL stops working at once and its content is removed.`,
           `A ${item.kind}${item.kind === "bundle" ? ` of ${item.file_count} file(s)` : ""}, ${size(item.size)}, published ${when(item.created_at)}.`,
         ].join("\n\n"),
         token: tokenOf(slug, item),
@@ -577,9 +631,7 @@ export const shown = (item: Item) => ({
  * names is as the card showed it.
  */
 export async function call(client: ShareClient, name: string, args: Args, previewToken?: string): Promise<unknown> {
-  if (WRITES.has(name) && previewToken !== undefined && (await stateToken(client, args)) !== previewToken) {
-    throw new ToolError(STALE, "the item has changed since the card was shown; nothing was written. Call again for a fresh card.", { stale: true });
-  }
+  if (WRITES.has(name)) await requireUnchanged(client, args, previewToken);
   switch (name) {
     case "list": {
       const kind = optionalString(args, "kind");

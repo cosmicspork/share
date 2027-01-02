@@ -1,5 +1,8 @@
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
+/** Where the content host takes in uploads (./uploads). */
+export const UPLOAD_SEGMENT = "_upload";
+
 /** Names that can never be slugs. Some would fail SLUG_RE anyway; listed so the intent is explicit. */
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "api",
@@ -8,6 +11,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "static",
   "assets",
   "mcp",
+  UPLOAD_SEGMENT,
   "favicon.ico",
   "robots.txt",
   ".well-known",

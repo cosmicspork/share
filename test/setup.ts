@@ -7,7 +7,7 @@ import { installAccess } from "./helpers";
 // Every test starts from empty storage and a schema built by the real migrations.
 beforeEach(async () => {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
-  await env.DB.batch([env.DB.prepare("DELETE FROM items"), env.DB.prepare("DELETE FROM drafts"), ...["docs", "doc_revisions", "doc_sections", "docs_fts"].map((t) => env.DB.prepare(`DELETE FROM ${t}`))]);
+  await env.DB.batch([env.DB.prepare("DELETE FROM items"), env.DB.prepare("DELETE FROM drafts"), env.DB.prepare("DELETE FROM uploads"), ...["docs", "doc_revisions", "doc_sections", "docs_fts"].map((t) => env.DB.prepare(`DELETE FROM ${t}`))]);
   for (;;) {
     const page = await env.BUCKET.list();
     if (page.objects.length === 0) break;

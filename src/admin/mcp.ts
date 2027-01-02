@@ -7,7 +7,7 @@
 //
 // A read answers at once. A write runs only for the Tracon node whose service
 // token TRACON_CLIENT_ID names, because the node asks the operator before it
-// sends one. Anyone else's is refused: share asks nobody itself, so that the
+// sends one (but for upload_start, which publishes nothing and need not be asked about). Anyone else's is refused: share asks nobody itself, so that the
 // operator is asked in one place.
 //
 // For the card the node asks with, `tracon/preview` says what a write would do
@@ -15,7 +15,7 @@
 // brings that preview's token back, and is applied only against what it showed.
 import { ShareError } from "../shared/client";
 import type { Env } from "../env";
-import { MAX_MCP_BYTES } from "../shared/limits";
+import { MAX_MCP_BYTES, MAX_PREVIEW_BYTES } from "../shared/limits";
 import { call, type Preview, preview, REFUSED, ToolError, TOOLS, WRITES } from "../shared/tools";
 import type { Identity } from "./auth";
 import { localClient } from "./client";
@@ -24,6 +24,7 @@ import { editBundle, previewEdit } from "./edit";
 import { ApiError, error, json } from "./http";
 import { readItem } from "./read";
 import { type Caller, enter, spacesOf } from "./spaces";
+import { previewUpload, publishUpload, startUpload } from "./uploads";
 
 /** The protocol revisions this speaks, newest first. They differ in nothing used here. */
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -78,7 +79,7 @@ export async function handleMcp(req: Request, env: Env, who: Identity, named: st
     return error(400, "bad_protocol_version", `this speaks MCP ${VERSIONS.join(", ")}`);
   }
 
-  const tooLarge = () => rpcError(null, -32600, `a call can be at most ${MAX_MCP_BYTES} bytes; publish a larger site from the admin page`, 413);
+  const tooLarge = () => rpcError(null, -32600, `a call can be at most ${MAX_MCP_BYTES} bytes; send a larger site as a zip, with upload_start`, 413);
   if (Number(req.headers.get("Content-Length") ?? 0) > MAX_MCP_BYTES) return tooLarge();
   const body = await req.arrayBuffer();
   if (body.byteLength > MAX_MCP_BYTES) return tooLarge();
@@ -156,6 +157,8 @@ async function run(env: Env, who: Identity, name: string, args: Record<string, u
   if (WRITES.has(name)) asked(env, who);
   if (name === "read") return readItem(env, args);
   if (name === "bundle_edit") return editBundle(env, args, token);
+  if (name === "upload_start") return startUpload(env, args);
+  if (name === "publish_upload") return publishUpload(env, args, token);
   return call(localClient(env), name, args, token);
 }
 
@@ -164,12 +167,12 @@ async function show(env: Env, docs: Caller | null, name: string, args: Record<st
   if (docs && isDocTool(name)) {
     if (DOC_WRITES.has(name)) return previewDoc(env, docs.space, name, args);
   } else if (name === "bundle_edit") return previewEdit(env, args);
+  else if (name === "publish_upload") return previewUpload(env, args);
+  else if (name === "upload_start") return { previewable: false, summary: "upload_start: a one-time link to send a zip to", body: "It publishes nothing.", token: null };
   else if (WRITES.has(name)) return preview(localClient(env), name, args);
   return { previewable: false, summary: `${name}: a read`, body: "A read: it changes nothing.", token: null };
 }
 
-/** A card takes 256 KiB of preview. Past that the node would refuse the answer, and the card could not be allowed. */
-const MAX_PREVIEW_BYTES = 200 * 1024;
 const CUT = "\n\n… The rest is not shown here: the call is too large for a card. Its exact arguments are on the card.";
 
 function bounded(shown: Preview): Preview {
