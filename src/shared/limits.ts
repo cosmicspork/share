@@ -21,3 +21,10 @@ export const STALE_DRAFT_SECONDS = 24 * 60 * 60;
  * 128 MB. Larger sites are published with the CLI, a file at a time.
  */
 export const MAX_MCP_BYTES = 16 * MiB;
+
+/**
+ * The most of a file one `read` over /mcp gives. It is small because an agent
+ * holds the answer in its context, and divides by 3 so that the base64 of one
+ * part can be joined to the next.
+ */
+export const MAX_READ_BYTES = 48 * 1024;

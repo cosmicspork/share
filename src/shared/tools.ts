@@ -1,11 +1,12 @@
 // share's agent tools, as the Worker's /mcp offers them (src/admin/mcp.ts).
-// They speak to share through the admin API's client.
+// They speak to share through the admin API's client, but for `read`, which
+// reads the stored files themselves (src/admin/read.ts).
 //
 // `preview` says what a write would make public (or stop being), for the
 // operator to read before they allow it. The allowed call is applied against
 // that preview: if the item it showed has changed since, nothing is written
 // and the call is refused as stale.
-import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, MAX_FILE_BYTES, MAX_MCP_BYTES, MAX_PASTE_BYTES } from "./limits";
+import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, MAX_FILE_BYTES, MAX_MCP_BYTES, MAX_PASTE_BYTES, MAX_READ_BYTES } from "./limits";
 import { normalizePath } from "./paths";
 import { type BundleFile, type CommonOptions, type Item, ShareClient, ShareError } from "../../cli/client";
 
@@ -57,6 +58,26 @@ export const TOOLS: ToolDefinition[] = [
     name: "show",
     description: "One published item by slug: its kind, public URL, title, size, file count, sandbox and expiry.",
     inputSchema: { type: "object", properties: { slug: SLUG }, required: ["slug"] },
+    annotations: read,
+  },
+  {
+    name: "read",
+    description:
+      "What a published item holds, as it is stored. A bundle's slug alone lists its files, and with path gives one of them; " +
+      "a paste gives its source, and a link its target. " +
+      "content is as publish_bundle and publish_paste take it: text as utf8, anything else as base64. " +
+      `At most ${MAX_READ_BYTES / 1024} KiB comes at once. While there is a next_offset, call again with it as offset and join the contents in order; ` +
+      "if revision changes on the way, the item was replaced: start again. " +
+      "To change a bundle, read every file and publish them all with replace, giving again the title, expiry and sandbox that show says it has.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: SLUG,
+        path: string("Bundles only: a file to read, as the list gives its path, e.g. css/app.css. Leave it out to list the files."),
+        offset: { type: "integer", minimum: 0, description: "Where to go on from in a long file or paste: the next_offset of the part before." },
+      },
+      required: ["slug"],
+    },
     annotations: read,
   },
   {
@@ -172,14 +193,14 @@ export class ToolError extends Error {
   }
 }
 
-const invalid = (message: string) => new ToolError(-32602, message);
+export const invalid = (message: string) => new ToolError(-32602, message);
 /** A write share will not run. */
 export const REFUSED = -32003;
 export const STALE = -32002;
 
 type Args = Record<string, unknown>;
 
-function optionalString(args: Args, key: string): string | undefined {
+export function optionalString(args: Args, key: string): string | undefined {
   const value = args[key];
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "string") throw invalid(`${key} must be a string`);
@@ -193,7 +214,7 @@ function optionalBool(args: Args, key: string): boolean | undefined {
   return value;
 }
 
-function requiredString(args: Args, key: string): string {
+export function requiredString(args: Args, key: string): string {
   const value = optionalString(args, key);
   if (value === undefined || value === "") throw invalid(`${key} is required`);
   return value;

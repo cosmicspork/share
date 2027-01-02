@@ -21,6 +21,7 @@ import type { Identity } from "./auth";
 import { localClient } from "./client";
 import { DOC_TOOLS, DOC_WRITES, docOp, docWrite, isDocTool, previewDoc } from "./docs";
 import { ApiError, error, json } from "./http";
+import { readItem } from "./read";
 import { type Caller, enter, spacesOf } from "./spaces";
 
 /** The protocol revisions this speaks, newest first. They differ in nothing used here. */
@@ -152,6 +153,7 @@ export async function handleMcp(req: Request, env: Env, who: Identity, named: st
 
 async function run(env: Env, who: Identity, name: string, args: Record<string, unknown>, token?: string): Promise<unknown> {
   if (WRITES.has(name)) asked(env, who);
+  if (name === "read") return readItem(env, args);
   return call(localClient(env), name, args, token);
 }
 
