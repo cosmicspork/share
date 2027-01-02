@@ -18,10 +18,18 @@ export const MAX_EDITS = 64;
 /** An uncommitted bundle draft older than this is garbage. */
 export const STALE_DRAFT_SECONDS = 24 * 60 * 60;
 
+/** The largest zip an upload link takes: the largest bundle, stored as it is, and what a zip adds to it. */
+export const MAX_UPLOAD_BYTES = MAX_BUNDLE_BYTES + 1 * MiB;
+/** How long an upload link works. */
+export const LINK_SECONDS = 15 * 60;
+/** How long an upload waits to be published. */
+export const UPLOAD_SECONDS = 24 * 60 * 60;
+
 /**
  * The largest request /mcp reads. A bundle arrives as one JSON document, held
  * in memory beside its decoded files, so it is kept well under a Worker's
- * 128 MB. Larger sites are published from the admin page, a file at a time.
+ * 128 MB. A larger site is sent as a zip (upload_start), or published from the
+ * admin page a file at a time.
  */
 export const MAX_MCP_BYTES = 16 * MiB;
 

@@ -11,8 +11,8 @@ export interface CommonOptions {
   title?: string;
   /** Seconds, or a duration such as "7d". */
   expires_in?: string | number;
-  /** ISO 8601 timestamp. */
-  expires_at?: string;
+  /** ISO 8601 timestamp, or null for never. */
+  expires_at?: string | null;
   replace?: boolean;
 }
 

@@ -68,3 +68,5 @@ jobs:
       - run: bun run build:spa
       - run: bun run typecheck
       - run: bun run test
+      # Bundled as a deploy would: the tests load modules that a deploy may not find.
+      - run: bunx wrangler deploy --dry-run

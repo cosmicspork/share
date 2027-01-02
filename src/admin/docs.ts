@@ -6,6 +6,7 @@
 // the row with its own write_id; the rest act only where that mark is.
 import type { Env } from "../env";
 import { DOC_KINDS, type DocFormat, htmlText, isDocSlug, kindOf, OTHER, sections, titleOf } from "../shared/doc-kinds";
+import { sha256 } from "../shared/hash";
 import { type ItemRow, isExpired, nowSeconds } from "../shared/items";
 import { DELETED_DOC_SECONDS, MAX_DOC_BYTES, MAX_EDITS } from "../shared/limits";
 import { countMatches } from "../shared/text";
@@ -38,11 +39,6 @@ const bad = (message: string) => new ApiError(400, "bad_request", message);
 const missing = (slug: string) => new ApiError(404, "not_found", `no document ${slug}`);
 const changed = (hash: string) =>
   new ApiError(409, "conflict", `the document changed since you read it (its hash is now ${hash}); read it again. Nothing was written.`);
-
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 // ---- arguments -------------------------------------------------------------
 

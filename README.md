@@ -11,8 +11,9 @@ A personal publishing service on one Cloudflare Worker, which also keeps
 
 Two hostnames, one Worker:
 
-- `go.joshbowen.net` is public and read-only (GET and HEAD). It sets no
-  cookies and has no index.
+- `go.joshbowen.net` is public and read-only (GET and HEAD), but for the `PUT` of
+  a one-time [upload link](#sending-a-bundle-as-a-zip). It sets no cookies and has
+  no index.
 - `go-admin.joshbowen.net` has the JSON API under `/api/` and the admin page
   at `/`, and the private documents. It sits behind Cloudflare Access.
 
@@ -87,11 +88,11 @@ deleted in share since unless you tell it to overwrite.
 
 `https://go-admin.joshbowen.net/mcp` serves MCP over streamable HTTP, behind
 the same Access check as the API, and not on the public host. Its tools are
-`list`, `show`, `read`, `publish_bundle`, `bundle_edit`, `publish_paste`,
-`publish_link`, `update` and `delete`, and for documents `doc_list`, `doc_search`, `doc_read`, `doc_write`,
-`doc_edit`, `doc_archive`, `doc_delete` and `doc_publish`. Content is always sent in the call: nothing is read from a machine's
-disk. A request is at most 16 MiB, so publish a larger bundle from the admin page.
-There are no sessions and no event stream.
+`list`, `show`, `read`, `publish_bundle`, `upload_start`, `publish_upload`,
+`bundle_edit`, `publish_paste`, `publish_link`, `update` and `delete`, and for documents `doc_list`, `doc_search`, `doc_read`, `doc_write`,
+`doc_edit`, `doc_archive`, `doc_delete` and `doc_publish`. Content is sent in the call, or for a
+bundle as a zip: share reads nothing from a machine's disk. A request is at most 16 MiB, so send a
+larger bundle as a zip, or publish it from the admin page. There are no sessions and no event stream.
 
 `read` gives an item's content back as it is stored, so an agent can change a
 bundle without the folder it came from. With a `slug` alone it lists a bundle's
@@ -109,6 +110,39 @@ refused. All the edits of a call apply or none do, and readers see the old bundl
 until the new one is complete. With `dry_run` nothing changes: the answer has each
 file's match count and the lines that would change. Like `read`, it is at `/mcp`
 only.
+
+### Sending a bundle as a zip
+
+An agent has to write out every byte it gives `publish_bundle`. When the files are
+on a disk, its shell can send them instead, large and binary ones too:
+
+```sh
+cd site && zip -qr ../site.zip . && cd ..     # index.html at the zip's root
+stat -c %s site.zip; sha256sum site.zip       # size and sha256, for upload_start
+curl --fail-with-body -T site.zip "$url"      # the url that upload_start gave
+```
+
+1. `upload_start(size, sha256)` gives an `upload_id` and a one-time URL on
+   `go.joshbowen.net`. Nothing is published, so there is nothing to ask about.
+2. The `PUT` takes that zip alone. share checks its size and hash and every bundle
+   rule, and answers with the file list or with what is wrong.
+3. `publish_upload(upload_id, sha256, …)` makes it live, as any write does, once
+   you have allowed it. With `replace`, a title, expiry or sandbox setting left out
+   stays as it is.
+
+The URL works for one successful upload, within 15 minutes. It holds a random
+256-bit token, of which share keeps only the hash, and a wrong, used or expired one
+gets the same 404. The path is reserved, answers only `PUT` and has no CORS. Unzipping
+stops at the bundle limits, and refuses absolute paths, `..`, links and anything
+damaged. An upload is never served. It can be published for a day, and is then
+deleted by the next `upload_start` or the daily cron.
+
+The token is in the URL, so it is written in hex: Workers Logs [blanks a run of 32
+or more hex digits][redaction] in the URLs it keeps.
+
+[redaction]: https://developers.cloudflare.com/workers/runtime-apis/handlers/tail/#tailrequest
+
+### Who may call what
 
 The document tools work in one space. A service token with one space gets them at
 `/mcp`. Anyone else, you included, names the space in the URL: `/mcp/personal`.
@@ -163,12 +197,13 @@ For what is published, this guards `/mcp` only. A service token that can reach
    url = "https://go-admin.joshbowen.net/mcp"
    channels = ["personal"]
    headers = { "CF-Access-Client-Id" = "share-mcp-id", "CF-Access-Client-Secret" = "share-mcp-secret" }
-   allow = ["list", "show", "read", "doc_list", "doc_search", "doc_read"]
+   allow = ["list", "show", "read", "upload_start", "doc_list", "doc_search", "doc_read"]
    ask = ["publish_*", "bundle_edit", "update", "delete", "doc_write", "doc_edit", "doc_archive", "doc_delete", "doc_publish"]
    ```
 
    The tools keep their names, such as `share__list`. Keep every write under
-   `ask`: share asks nobody itself. The cards show the call's exact
+   `ask`: share asks nobody itself. `publish_*` covers `publish_upload`. The one
+   write under `allow` is `upload_start`, which makes nothing public. The cards show the call's exact
    arguments. With Tracon 0.83 or later, add `preview = true` and they show
    share's preview in their place, which a card then needs before it can be
    allowed.
@@ -301,7 +336,7 @@ stands in for Cloudflare Access on one port: `/`, `/api/*`, `/mcp` and the page'
 go to the admin host with a freshly signed token, every other path goes to the
 content host.
 The Worker's own token verification still runs. The URLs it gives for published
-items name the production host; open them on `localhost:8787` instead. The
+items, and for upload links, name the production host; open them on `localhost:8787` instead. The
 wrapper is not referenced by `wrangler.jsonc` and is never deployed.
 
 Layout:
@@ -309,6 +344,7 @@ Layout:
 ```
 src/index.ts        host dispatch and the cron handler
 src/content.ts      the content host (imports nothing from src/admin)
+src/upload.ts       its one write: the zip sent to a one-time link
 src/admin/          Access verification, request checks, API, MCP, serving the page
 spa/                the admin page (Svelte), with its own package.json
 src/shared/         slugs, paths, limits, storage and cleanup used by both;
@@ -318,8 +354,9 @@ test/               vitest suite
 ```
 
 Storage: D1 has one `items` row per slug plus a `drafts` table for bundle
-uploads in progress. R2 holds bundle files at `b/<slug>/<version>/<path>` and
-pastes at `p/<slug>`. A daily cron deletes expired items, and stale drafts;
+uploads in progress and an `uploads` table for zips waiting to be published. R2
+holds bundle files at `b/<slug>/<version>/<path>`, pastes at `p/<slug>` and those
+zips at `u/<id>`. A daily cron deletes expired items, stale drafts and old uploads;
 until it runs, an expired slug answers 410. Documents are in D1 alone: `docs`,
 `doc_revisions`, and the search index in `doc_sections` and `docs_fts`. That last
 is a virtual table, which `wrangler d1 export` can't export; D1 Time Travel covers it.

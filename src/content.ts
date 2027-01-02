@@ -1,5 +1,6 @@
-// The public content host. Read-only: it serves slugs and nothing else, sets
-// no cookies, and must never import anything from ./admin.
+// The public content host. It serves slugs and nothing else, sets no cookies,
+// and must never import anything from ./admin. Its one write is the PUT of a
+// one-time upload link, in ./upload.
 import type { Env } from "./env";
 import { escapeHtml } from "./shared/html";
 import { getItem, isExpired, type ItemRow } from "./shared/items";
@@ -8,6 +9,8 @@ import { decodeUrlPath } from "./shared/paths";
 import { isMarkdown, renderMarkdown } from "./markdown";
 import { isValidSlug } from "./shared/slugs";
 import { bundleKey, pasteKey } from "./shared/storage";
+import { UPLOAD_PATH } from "./shared/uploads";
+import { receiveUpload } from "./upload";
 
 export const SANDBOX_CSP = "sandbox allow-scripts allow-popups allow-forms allow-modals";
 export const PASTE_CSP = "default-src 'none'; style-src 'unsafe-inline'";
@@ -38,6 +41,12 @@ function plain(req: Request, status: number, text: string): Response {
 const notFound = (req: Request): Response => plain(req, 404, "Not found");
 
 export async function handleContent(req: Request, env: Env): Promise<Response> {
+  const url = new URL(req.url);
+  if (req.method === "PUT" && url.pathname.startsWith(UPLOAD_PATH)) {
+    const answer = await receiveUpload(req, env, url.pathname.slice(UPLOAD_PATH.length));
+    if (!answer) return notFound(req);
+    return respond(req, JSON.stringify(answer.body) + "\n", answer.status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  }
   if (req.method !== "GET" && req.method !== "HEAD") {
     return new Response("Method not allowed\n", {
       status: 405,
@@ -45,7 +54,6 @@ export async function handleContent(req: Request, env: Env): Promise<Response> {
     });
   }
 
-  const url = new URL(req.url);
   if (url.pathname === "/robots.txt") {
     return plain(req, 200, "User-agent: *\nDisallow: /");
   }
