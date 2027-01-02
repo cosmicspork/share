@@ -1,5 +1,5 @@
 // The JSON the admin API speaks, with no dependency on the Worker's bindings,
-// so the Worker, the CLI and the admin page all import the same shapes.
+// so the Worker and the admin page import the same shapes.
 import type { Kind } from "./kinds";
 
 export type { Kind };

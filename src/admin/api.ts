@@ -15,7 +15,7 @@
 //
 // common: { slug?, title?, expires_at?, expires_in?, replace? }
 import type { Env } from "../env";
-import { ShareError } from "../../cli/client";
+import { ShareError } from "../shared/client";
 import { ToolError } from "../shared/tools";
 import { sweepStaleDrafts } from "../shared/cleanup";
 import { parseDuration } from "../shared/duration";
@@ -48,7 +48,7 @@ import { docOp } from "./docs";
 import { ApiError, error, json } from "./http";
 import { enter, spacesOf } from "./spaces";
 
-/** Sent by the CLI and the admin page on requests that have no JSON body. */
+/** Sent by the admin page on requests that have no JSON body. */
 export const CLIENT_HEADER = "X-Share-Client";
 
 type Body = Record<string, unknown>;

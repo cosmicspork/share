@@ -17,9 +17,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A PR title without a conventional-commit type squash-merges as a subject
-  # release-please does not count, and the release silently does not happen.
-  # Fail here instead.
+  # PRs are squash-merged with the title as the commit subject, so a title
+  # without a conventional-commit type would leave main with one that has none.
   title:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -42,7 +41,8 @@ jobs:
             ci
             perf
 
-  # The admin page on its own: types, its unit tests, and that it builds.
+  # The admin page on its own: types, that it builds, and its tests, one of
+  # which reads the built files.
   spa:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -54,11 +54,10 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
       - run: bun run check
-      - run: bun test
       - run: bun run build
+      - run: bun test
 
-  # The Worker and the CLI. The Worker serves the built page, so the
-  # page is built before either is tested.
+  # The Worker, which serves the built page, so the page is built first.
   worker:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -69,5 +68,3 @@ jobs:
       - run: bun run build:spa
       - run: bun run typecheck
       - run: bun run test
-      # Not deployed, but a commit that breaks the CLI's build should fail here.
-      - run: bun run build:cli

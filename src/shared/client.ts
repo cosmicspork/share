@@ -1,12 +1,8 @@
-// HTTP client for the share admin API. It has no dependency on the CLI, the
-// filesystem or the process environment, so other tools, and the admin page in
-// a browser, can import it as is:
-//
-//   const share = new ShareClient({ adminUrl, clientId, clientSecret });
-//   const item = await share.createLink({ url: "https://example.com" });
-//   console.log(item.url);
+// Client for the share admin API. It depends on nothing but `fetch`, so the
+// admin page uses it in a browser (spa/src/lib/api.ts) and the agent tools use
+// it inside the Worker (src/admin/client.ts).
 
-import type { Draft, Item, Kind } from "../src/shared/api-types";
+import type { Draft, Item, Kind } from "./api-types";
 
 export type { Draft, Item, Kind };
 
@@ -32,11 +28,8 @@ export interface ClientOptions {
    * serves passes "." so every request is relative to it.
    */
   adminUrl: string;
-  /** What the X-Share-Client header says; "cli" unless told otherwise. */
-  client?: string;
-  /** Access service token. */
-  clientId?: string;
-  clientSecret?: string;
+  /** What the X-Share-Client header says. */
+  client: string;
   fetch?: Fetch;
 }
 
@@ -57,18 +50,14 @@ export class ShareError extends Error {
 export class ShareClient {
   /** The admin host's URL, without a trailing slash. */
   readonly base: string;
-  private readonly auth: Record<string, string>;
+  private readonly headers: Record<string, string>;
   private readonly fetch: Fetch;
 
   constructor(opts: ClientOptions) {
     this.base = opts.adminUrl.replace(/\/+$/, "");
     // Called as a plain function: a browser's fetch refuses any other `this`.
     this.fetch = opts.fetch ?? ((input, init) => fetch(input, init));
-    this.auth = { "X-Share-Client": opts.client ?? "cli" };
-    if (opts.clientId && opts.clientSecret) {
-      this.auth["CF-Access-Client-Id"] = opts.clientId;
-      this.auth["CF-Access-Client-Secret"] = opts.clientSecret;
-    }
+    this.headers = { "X-Share-Client": opts.client };
   }
 
   createLink(opts: CommonOptions & { url: string }): Promise<Item> {
@@ -175,7 +164,7 @@ export class ShareClient {
     const res = await this.fetch(this.base + path, {
       method,
       body: init.body,
-      headers: { ...this.auth, ...init.headers },
+      headers: { ...this.headers, ...init.headers },
       // An Access login redirect means the credentials were not accepted.
       redirect: "manual",
     });
@@ -183,7 +172,7 @@ export class ShareClient {
 
     // A browser hides a manual redirect as an opaque answer with status 0.
     if ((res.type as string) === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
-      throw new ShareError(res.status || 401, "access_denied", "Cloudflare Access wants a login (the session or service token was not accepted)");
+      throw new ShareError(res.status || 401, "access_denied", "Cloudflare Access wants a login (the session was not accepted)");
     }
     let code = "http_error";
     let message = `HTTP ${res.status}`;
@@ -193,7 +182,7 @@ export class ShareClient {
       if (data.error?.message) message = data.error.message;
     } catch {
       // Not our JSON: most likely Access or Cloudflare answered instead of the Worker.
-      if (res.status === 401 || res.status === 403) message = "rejected by Cloudflare Access; check the service token";
+      if (res.status === 401 || res.status === 403) message = "rejected by Cloudflare Access";
     }
     throw new ShareError(res.status, code, message);
   }

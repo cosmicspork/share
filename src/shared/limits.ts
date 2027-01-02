@@ -18,7 +18,7 @@ export const STALE_DRAFT_SECONDS = 24 * 60 * 60;
 /**
  * The largest request /mcp reads. A bundle arrives as one JSON document, held
  * in memory beside its decoded files, so it is kept well under a Worker's
- * 128 MB. Larger sites are published with the CLI, a file at a time.
+ * 128 MB. Larger sites are published from the admin page, a file at a time.
  */
 export const MAX_MCP_BYTES = 16 * MiB;
 

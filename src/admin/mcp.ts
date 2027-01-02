@@ -13,7 +13,7 @@
 // For the card the node asks with, `tracon/preview` says what a write would do
 // (a node asks it where the server's entry sets `preview`). The approved call
 // brings that preview's token back, and is applied only against what it showed.
-import { ShareError } from "../../cli/client";
+import { ShareError } from "../shared/client";
 import type { Env } from "../env";
 import { MAX_MCP_BYTES } from "../shared/limits";
 import { call, type Preview, preview, REFUSED, ToolError, TOOLS, WRITES } from "../shared/tools";
@@ -77,7 +77,7 @@ export async function handleMcp(req: Request, env: Env, who: Identity, named: st
     return error(400, "bad_protocol_version", `this speaks MCP ${VERSIONS.join(", ")}`);
   }
 
-  const tooLarge = () => rpcError(null, -32600, `a call can be at most ${MAX_MCP_BYTES} bytes; publish a larger site with the share CLI`, 413);
+  const tooLarge = () => rpcError(null, -32600, `a call can be at most ${MAX_MCP_BYTES} bytes; publish a larger site from the admin page`, 413);
   if (Number(req.headers.get("Content-Length") ?? 0) > MAX_MCP_BYTES) return tooLarge();
   const body = await req.arrayBuffer();
   if (body.byteLength > MAX_MCP_BYTES) return tooLarge();
