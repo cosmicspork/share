@@ -45,18 +45,19 @@ export async function receiveUpload(req: Request, env: Env, token: string): Prom
   const problem = bundleProblem(sizes);
   if (problem) return refuse("bad_bundle", problem);
 
-  // Two requests with one link can both get here. They hold the same bytes, or
-  // the hash would have stopped one, so it doesn't matter whose are kept.
-  await env.BUCKET.put(uploadKey(upload.id), zip);
-  const { meta } = await env.DB.prepare("UPDATE uploads SET uploaded_at = ?, token_hash = NULL WHERE id = ? AND token_hash = ?")
-    .bind(nowSeconds(), upload.id, hash)
+  // Use the link up before storing anything, so that of two requests only one
+  // ever stores, and nothing is stored once the upload can be published or swept.
+  const { meta } = await env.DB.prepare("UPDATE uploads SET token_hash = NULL WHERE id = ? AND token_hash = ? AND created_at > ?")
+    .bind(upload.id, hash, nowSeconds() - LINK_SECONDS)
     .run();
-  if (meta.changes === 0) {
-    // The other was first. If its upload has been published since, this put the zip back.
-    const kept = await env.DB.prepare("SELECT 1 FROM uploads WHERE id = ?").bind(upload.id).first();
-    if (!kept) await env.BUCKET.delete(uploadKey(upload.id));
-    return null;
+  if (meta.changes === 0) return null;
+  try {
+    await env.BUCKET.put(uploadKey(upload.id), zip);
+  } catch (e) {
+    await env.DB.prepare("UPDATE uploads SET token_hash = ? WHERE id = ?").bind(hash, upload.id).run();
+    throw e;
   }
+  await env.DB.prepare("UPDATE uploads SET uploaded_at = ? WHERE id = ?").bind(nowSeconds(), upload.id).run();
   return {
     status: 201,
     body: { files: sizes, file_count: sizes.length, size: sizes.reduce((sum, f) => sum + f.size, 0), message: "Received, and not public. publish_upload makes it live." },
@@ -67,17 +68,24 @@ export async function receiveUpload(req: Request, env: Env, token: string): Prom
 async function bodyOf(req: Request, size: number): Promise<Uint8Array | null> {
   const declared = req.headers.get("Content-Length");
   if (!req.body || (declared !== null && Number(declared) !== size)) return null;
-  const out = new Uint8Array(size);
-  let at = 0;
+  // Kept as it comes, so that a request holds no more memory than it has sent.
+  const parts: Uint8Array[] = [];
+  let length = 0;
   const reader = req.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return at === size ? out : null;
-    if (at + value.byteLength > size) {
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    length += read.value.byteLength;
+    if (length > size) {
       await reader.cancel();
       return null;
     }
-    out.set(value, at);
-    at += value.byteLength;
+    parts.push(read.value);
   }
+  if (length !== size) return null;
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.byteLength;
+  }
+  return out;
 }

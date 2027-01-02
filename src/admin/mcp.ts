@@ -15,7 +15,7 @@
 // brings that preview's token back, and is applied only against what it showed.
 import { ShareError } from "../shared/client";
 import type { Env } from "../env";
-import { MAX_MCP_BYTES } from "../shared/limits";
+import { MAX_MCP_BYTES, MAX_PREVIEW_BYTES } from "../shared/limits";
 import { call, type Preview, preview, REFUSED, ToolError, TOOLS, WRITES } from "../shared/tools";
 import type { Identity } from "./auth";
 import { localClient } from "./client";
@@ -173,8 +173,6 @@ async function show(env: Env, docs: Caller | null, name: string, args: Record<st
   return { previewable: false, summary: `${name}: a read`, body: "A read: it changes nothing.", token: null };
 }
 
-/** A card takes 256 KiB of preview. Past that the node would refuse the answer, and the card could not be allowed. */
-const MAX_PREVIEW_BYTES = 200 * 1024;
 const CUT = "\n\n… The rest is not shown here: the call is too large for a card. Its exact arguments are on the card.";
 
 function bounded(shown: Preview): Preview {

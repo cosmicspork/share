@@ -18,6 +18,7 @@ export interface UploadRow {
   size: number;
   sha256: string;
   created_at: number;
+  /** Set once the zip is in, and only then can it be published. */
   uploaded_at: number | null;
 }
 

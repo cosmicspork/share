@@ -6,19 +6,22 @@ import { bundleProblem } from "../shared/bundle";
 import type { CommonOptions, Item, ShareClient } from "../shared/client";
 import { sha256 } from "../shared/hash";
 import { nowSeconds } from "../shared/items";
-import { LINK_SECONDS, MAX_UPLOAD_BYTES, UPLOAD_SECONDS } from "../shared/limits";
+import { LINK_SECONDS, MAX_PREVIEW_BYTES, MAX_UPLOAD_BYTES, UPLOAD_SECONDS } from "../shared/limits";
 import {
   current,
   expiresLine,
   expiry,
+  inline,
   invalid,
   optionalBool,
   optionalString,
   type Preview,
   previewBundle,
+  REFUSED,
   requiredString,
   requireUnchanged,
   shown,
+  ToolError,
   when,
 } from "../shared/tools";
 import { deleteUpload, newToken, sweepUploads, UPLOAD_PATH, uploadKey, type UploadRow } from "../shared/uploads";
@@ -103,7 +106,7 @@ async function settingsOf(client: ShareClient, args: Args): Promise<Settings> {
       sandbox: optionalBool(args, "sandbox") ?? old?.sandbox ?? true,
     },
     lines: [
-      title ? `Title: ${title}${askedTitle === undefined ? " (as it is now)" : ""}` : "",
+      title ? `Title: ${inline(title)}${askedTitle === undefined ? " (as it is now)" : ""}` : "",
       kept === null ? expiresLine(args) : `Expires at ${when(kept)}, as it does now.`,
     ],
   };
@@ -129,5 +132,10 @@ export async function previewUpload(env: Env, args: Args): Promise<Preview> {
   const client = localClient(env);
   const { files } = await filesOf(env, args);
   const { options, lines } = await settingsOf(client, args);
-  return previewBundle(client, files, args, options.sandbox, lines);
+  const shown = await previewBundle(client, files, args, options.sandbox, lines);
+  // The call's arguments do not say what is in the zip, so the card has to, in full.
+  if (new TextEncoder().encode(shown.body).byteLength > MAX_PREVIEW_BYTES) {
+    throw new ToolError(REFUSED, "the zip's file names are too long for a card to list them all; use shorter ones, or leave it to the operator, who can publish the files on share's own page");
+  }
+  return shown;
 }

@@ -18,6 +18,12 @@ export const MAX_EDITS = 64;
 /** An uncommitted bundle draft older than this is garbage. */
 export const STALE_DRAFT_SECONDS = 24 * 60 * 60;
 
+/**
+ * The most text a preview puts on the node's card, which takes 256 KiB. Past
+ * that the node would refuse the answer, and the card could not be allowed.
+ */
+export const MAX_PREVIEW_BYTES = 200 * 1024;
+
 /** The largest zip an upload link takes: the largest bundle, stored as it is, and what a zip adds to it. */
 export const MAX_UPLOAD_BYTES = MAX_BUNDLE_BYTES + 1 * MiB;
 /** How long an upload link works. */

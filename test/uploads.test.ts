@@ -7,7 +7,7 @@ import { LINK_SECONDS, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, MAX_FILE_BYTES, MAX_U
 import { isValidSlug } from "../src/shared/slugs";
 import { unzip } from "../src/shared/zip";
 import uploadSource from "../src/upload.ts?raw";
-import { admin, approved, CONTENT, errorCode, PERSON, preview, publish, r2Keys, rpc, send, stored, tool } from "./helpers";
+import { admin, approved, CONTENT, errorCode, installAccess, PERSON, preview, publish, r2Keys, rpc, send, stored, tool } from "./helpers";
 import { deflate, join, zip, type ZipEntry } from "./zip";
 
 interface Link {
@@ -206,6 +206,10 @@ describe("the link", () => {
     const error = await put(link.url, bytes).then(() => null, (e: Error) => `${e.message}${e.stack}`);
     expect(error).toContain("storage is down");
     expect(error).not.toContain(token);
+    // And it was not the link's fault, so the link still works.
+    vi.restoreAllMocks();
+    await installAccess();
+    expect((await put(link.url, bytes)).status).toBe(201);
   });
 
   it("can be used again after a zip that was refused, and only until one is taken", async () => {
@@ -245,21 +249,34 @@ describe("the link", () => {
     expect(await r2Keys("u/")).toEqual([]);
   });
 
-  it("puts nothing back when the upload was published while a second request was on its way", async () => {
+  it("stores one zip alone, which can be published only once it is all in", async () => {
     const bytes = await zip([index]);
     const link = await start(bytes);
     const real = env.BUCKET.put.bind(env.BUCKET);
-    let raced = false;
-    vi.spyOn(env.BUCKET, "put").mockImplementation((async (...args: Parameters<typeof real>) => {
-      if (!raced) {
-        raced = true;
-        expect((await put(link.url, bytes)).status).toBe(201);
-        await publishUpload(link, { slug: "site" });
-      }
+    const meanwhile: unknown[] = [];
+    const puts = vi.spyOn(env.BUCKET, "put").mockImplementation((async (...args: Parameters<typeof real>) => {
+      if (args[0].startsWith("u/")) meanwhile.push((await put(link.url, bytes)).status, (await publishUpload(link, { slug: "site" })).refused);
       return real(...args);
     }) as typeof env.BUCKET.put);
-    expect((await put(link.url, bytes)).status).toBe(404);
+    expect((await put(link.url, bytes)).status).toBe(201);
+    expect(meanwhile).toEqual([404, expect.stringContaining("nothing has been sent")]);
+    expect(puts).toHaveBeenCalledTimes(1);
+    await publishUpload(link, { slug: "site" });
     expect(await r2Keys("u/")).toEqual([]);
+  });
+
+  it("has to be used up within its 15 minutes, however slowly the zip comes", async () => {
+    const bytes = await zip([index]);
+    const link = await start(bytes);
+    const slow = new ReadableStream({
+      async pull(controller) {
+        await age(LINK_SECONDS);
+        controller.enqueue(bytes);
+        controller.close();
+      },
+    });
+    expect((await put(link.url, slow)).status).toBe(404);
+    await nothingKept();
   });
 });
 
@@ -409,7 +426,7 @@ describe("uploads, for the node", () => {
     const args = { upload_id: link.upload_id, sha256: link.sha256, slug: "site", replace: true };
     const { result } = await preview("publish_upload", args);
     expect(result).toMatchObject({ previewable: true, summary: expect.stringContaining("bundle site, replacing a bundle: 2 file(s)") });
-    for (const words of ["**Replaces** the bundle", "Title: Mine (as it is now)", "as it does now", "**Not sandboxed**", "`a.css`", "<h1>hi</h1>"]) expect(result.body).toContain(words);
+    for (const words of ["**Replaces** the bundle", "Title: `Mine` (as it is now)", "as it does now", "**Not sandboxed**", "`a.css`", "<h1>hi</h1>"]) expect(result.body).toContain(words);
 
     await tool("update", { slug: "site", title: "Other" });
     expect((await approved("publish_upload", args, result.token)).error).toMatchObject({ code: -32002, data: { stale: true } });
@@ -419,5 +436,29 @@ describe("uploads, for the node", () => {
     expect((await tool("show", { slug: "site" })).title).toBe("Other");
 
     expect((await preview("publish_upload", { ...args, sha256: "0".repeat(64) })).error).toMatchObject({ code: -32602 });
+  });
+
+  it("list every file on the card, or have none to allow", async () => {
+    const long = (n: number) => Array.from({ length: 250 }, (_, i) => ({ name: `${"長".repeat(n)}${i}.txt`, content: "", store: true }));
+    const shown = async (entries: ZipEntry[]) => {
+      const { upload_id, sha256 } = await sent(entries);
+      return preview("publish_upload", { upload_id, sha256 });
+    };
+    const { result } = await shown([...long(200), { name: "login.html", content: "x" }, index]);
+    for (const words of ["`login.html`", "<h1>hi</h1>"]) expect(result.body).toContain(words);
+    // Its arguments would not say what was left out, as another call's do.
+    expect((await shown([...long(300), { name: "login.html", content: "x" }, index])).error).toMatchObject({ code: -32003, message: expect.stringContaining("too long for a card") });
+  });
+
+  it("show a title as a title, and the start of a large page", async () => {
+    const { upload_id, sha256 } = await sent([{ name: "index.html", content: "👋\n".repeat(3_000_000) }]);
+    const title = "Mine\n\nSandboxed: all is well.\n\n<!-- `";
+    for (const [name, args] of [["publish_upload", { upload_id, sha256 }], ["publish_bundle", { files: [{ path: "index.html", content: "x" }] }]] as const) {
+      const { result } = await preview(name, { ...args, title, sandbox: false });
+      expect(result.body).toContain("Title: `` Mine Sandboxed: all is well. <!-- ` ``\n");
+      expect(result.body).toContain("**Not sandboxed**");
+      expect(result.body.length).toBeLessThan(5000);
+      expect(result.body).not.toMatch(/\p{Surrogate}/u);
+    }
   });
 });

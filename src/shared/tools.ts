@@ -441,7 +441,8 @@ export function fenced(text: string, lang = ""): string {
 }
 
 export function excerpt(text: string, lines = 40, chars = 4000): string {
-  const kept = text.split("\n").slice(0, lines).join("\n").slice(0, chars);
+  // Cut first: a file can be megabytes of lines. Nor may a cut leave half a character.
+  const kept = text.slice(0, chars).split("\n").slice(0, lines).join("\n").replace(/[\uD800-\uDBFF]$/, "");
   return kept.length < text.length ? `${kept}\n…` : kept;
 }
 
@@ -469,11 +470,17 @@ async function target(
   return {
     where: `${kind} ${slug}, replacing a ${existing.kind}`,
     lines: [
-      `**Replaces** the ${existing.kind} at ${existing.url}${existing.title ? ` ("${existing.title}")` : ""}, published ${when(existing.created_at)}. Its content is deleted.`,
+      `**Replaces** the ${existing.kind} at ${existing.url}${existing.title ? ` (${inline(existing.title)})` : ""}, published ${when(existing.created_at)}. Its content is deleted.`,
     ],
     token: tokenOf(slug, existing),
   };
 }
+
+/** Text from a call in a line of the card, where it can be neither Markdown nor a line of its own. */
+export const inline = (text: string): string => {
+  const line = text.replace(/[\s\p{Cc}]+/gu, " ");
+  return line.includes("`") ? `\`\` ${line.replace(/``+/g, "`")} \`\`` : `\`${line}\``;
+};
 
 /** A table cell's code span: a pipe would end the cell, a backtick the span. */
 export const cell = (text: string): string => {
@@ -487,7 +494,8 @@ export const PUBLIC = "Anyone with the link can open it, without signing in.";
 export async function previewBundle(client: ShareClient, files: DecodedFile[], args: Args, sandbox: boolean, settings: string[]): Promise<Preview> {
   const total = files.reduce((n, f) => n + f.bytes.byteLength, 0);
   const { where, lines, token } = await target(client, "bundle", args);
-  const index = new TextDecoder().decode(files.find((f) => f.path === "index.html")!.bytes);
+  // More than the excerpt shows, and no more than that of what can be 16 MiB.
+  const index = new TextDecoder().decode(files.find((f) => f.path === "index.html")!.bytes.subarray(0, 32 * 1024));
   return {
     previewable: true,
     summary: `publish ${where}: ${files.length} file(s), ${size(total)}`,
@@ -520,7 +528,7 @@ export async function preview(client: ShareClient, name: string, args: Args): Pr
       const files = bundleFiles(args);
       common(args);
       const title = optionalString(args, "title");
-      return previewBundle(client, files, args, optionalBool(args, "sandbox") ?? true, [title ? `Title: ${title}` : "", expiresLine(args)]);
+      return previewBundle(client, files, args, optionalBool(args, "sandbox") ?? true, [title ? `Title: ${inline(title)}` : "", expiresLine(args)]);
     }
     case "publish_paste": {
       const paste = pasteContent(args);
@@ -590,7 +598,7 @@ export async function preview(client: ShareClient, name: string, args: Args): Pr
         previewable: true,
         summary: `delete ${item.kind} ${slug}`,
         body: [
-          `Deletes ${item.url}${item.title ? ` ("${item.title}")` : ""}: the URL stops working at once and its content is removed.`,
+          `Deletes ${item.url}${item.title ? ` (${inline(item.title)})` : ""}: the URL stops working at once and its content is removed.`,
           `A ${item.kind}${item.kind === "bundle" ? ` of ${item.file_count} file(s)` : ""}, ${size(item.size)}, published ${when(item.created_at)}.`,
         ].join("\n\n"),
         token: tokenOf(slug, item),

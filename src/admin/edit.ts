@@ -14,7 +14,7 @@ import { normalizePath } from "../shared/paths";
 import { newVersionId } from "../shared/slugs";
 import { bundleKey, deleteBundleVersion, inTurn, listBundle } from "../shared/storage";
 import { countMatches, textOf } from "../shared/text";
-import { cell, decodeInline, excerpt, fenced, invalid, optionalBool, type Preview, PUBLIC, REFUSED, requiredString, shown, size, STALE, tokenOf, ToolError } from "../shared/tools";
+import { cell, decodeInline, excerpt, fenced, inline, invalid, optionalBool, type Preview, PUBLIC, REFUSED, requiredString, shown, size, STALE, tokenOf, ToolError } from "../shared/tools";
 import { requireItem } from "./api";
 import { ApiError } from "./http";
 
@@ -316,7 +316,7 @@ export async function previewEdit(env: Env, args: Args): Promise<Preview> {
     previewable: true,
     summary: `edit bundle ${item.slug}: ${planned.changes.length} file(s) change`,
     body: [
-      `Changes files of ${json.url}${item.title ? ` ("${item.title}")` : ""}. ${PUBLIC} Its URL, title, expiry and sandbox setting stay.`,
+      `Changes files of ${json.url}${item.title ? ` (${inline(item.title)})` : ""}. ${PUBLIC} Its URL, title, expiry and sandbox setting stay.`,
       ["| File | Change | Size |", "|---|---|---|", ...planned.changes.map((c) => `| ${cell(c.path)} | ${c.change} | ${sizes(c)} |`)].join("\n"),
       ...edits.flatMap((e, i) => {
         if (e.kind === "delete") return [`**Change ${i + 1}** deletes ${cell(e.path)}.`];
