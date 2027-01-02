@@ -1,8 +1,8 @@
-// The admin API, through the same client the CLI uses. Every request is
-// relative to the page, which the admin host serves at `/`.
-import { ShareClient, ShareError } from '../../../cli/client';
+// The admin API, through the client in src/shared. Every request is relative
+// to the page, which the admin host serves at `/`.
+import { ShareClient, ShareError } from '../../../src/shared/client';
 
-export type { BundleFile, CommonOptions, Draft, Item, Kind } from '../../../cli/client';
+export type { BundleFile, CommonOptions, Draft, Item, Kind } from '../../../src/shared/client';
 export { ShareError };
 
 export const share = new ShareClient({ adminUrl: '.', client: 'ui' });

@@ -1,6 +1,6 @@
 // The admin API's own client, answered by this Worker without leaving it, so
 // a tool call passes the same validation as a request from the page.
-import { ShareClient } from "../../cli/client";
+import { ShareClient } from "../shared/client";
 import type { Env } from "../env";
 import { handleApi } from "./api";
 

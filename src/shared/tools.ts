@@ -8,7 +8,7 @@
 // and the call is refused as stale.
 import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, MAX_FILE_BYTES, MAX_MCP_BYTES, MAX_PASTE_BYTES, MAX_READ_BYTES } from "./limits";
 import { normalizePath } from "./paths";
-import { type BundleFile, type CommonOptions, type Item, ShareClient, ShareError } from "../../cli/client";
+import { type BundleFile, type CommonOptions, type Item, ShareClient, ShareError } from "./client";
 
 /** A tool as `tools/list` gives it. */
 export interface ToolDefinition {

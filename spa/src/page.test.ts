@@ -3,9 +3,9 @@
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ShareClient } from "./client";
+import { ShareClient } from "../../src/shared/client";
 
-const UI = join(import.meta.dir, "..", "spa", "dist");
+const UI = join(import.meta.dir, "..", "dist");
 
 test("the built page is there, with its entry and its icon", () => {
   expect(existsSync(UI), "spa/dist is missing: run `just build-spa`").toBe(true);
@@ -40,15 +40,15 @@ test("the fonts' licence texts ship with the fonts", () => {
 });
 
 test("the page's client asks for its API beside the page, wherever that is", async () => {
-  const asked: string[] = [];
+  const asked: [string, string | null][] = [];
   const client = new ShareClient({
     adminUrl: ".",
     client: "ui",
-    fetch: async (url) => {
-      asked.push(url);
+    fetch: async (url, init) => {
+      asked.push([url, new Headers(init?.headers).get("X-Share-Client")]);
       return Response.json({ items: [] });
     },
   });
   await client.list({ kind: "link" });
-  expect(asked).toEqual(["./api/items?kind=link"]);
+  expect(asked).toEqual([["./api/items?kind=link", "ui"]]);
 });

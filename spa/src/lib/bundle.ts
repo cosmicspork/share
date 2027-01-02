@@ -1,7 +1,7 @@
 // What a folder or a file the person picked would publish as, and whether the
-// server would take it. The rules are the CLI's (cli/files.ts) and the checks
-// are the commit's own (src/admin/api.ts), run here first so a doomed bundle
-// is refused before anything is uploaded. The server checks again.
+// server would take it. The checks are the commit's own (src/admin/api.ts), run
+// here first so a doomed bundle is refused before anything is uploaded. The
+// server checks again.
 import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, MAX_FILE_BYTES } from '../../../src/shared/limits';
 import { normalizePath } from '../../../src/shared/paths';
 import { bytes } from './format';

@@ -90,7 +90,7 @@ the same Access check as the API, and not on the public host. Its tools are
 `list`, `show`, `read`, `publish_bundle`, `publish_paste`, `publish_link`, `update`
 and `delete`, and for documents `doc_list`, `doc_search`, `doc_read`, `doc_write`,
 `doc_edit`, `doc_archive`, `doc_delete` and `doc_publish`. Content is always sent in the call: nothing is read from a machine's
-disk. A request is at most 16 MiB, so publish a larger bundle with the CLI.
+disk. A request is at most 16 MiB, so publish a larger bundle from the admin page.
 There are no sessions and no event stream.
 
 `read` gives an item's content back as it is stored, so an agent can change a
@@ -127,8 +127,7 @@ For what is published, this guards `/mcp` only. A service token that can reach
    application's **Service Auth** policy.
 2. Set `TRACON_CLIENT_ID` in `wrangler.jsonc` to the token's client id, and deploy.
    The id is not a secret.
-3. Store the token on the node as two credentials, one for each header the CLI
-   sends too:
+3. Store the token on the node as two credentials, one for each header:
 
    ```toml
    # share-mcp.toml, mode 600, then: tracon credential import share-mcp.toml
@@ -163,55 +162,6 @@ For what is published, this guards `/mcp` only. A service token that can reach
    arguments. With Tracon 0.83 or later, add `preview = true` and they show
    share's preview in their place, which a card then needs before it can be
    allowed.
-
-## CLI
-
-```sh
-share ./my-report/                 # bundle: a directory, or a single .html file
-share paste notes.md               # paste a file (.md is detected)
-git diff | share paste --type diff # paste stdin
-share link https://github.com/cosmicspork gh
-share ls [--kind bundle|paste|link]
-share rm <slug>
-share open <slug>
-```
-
-Flags: `--slug`, `--title`, `--expires 7d` (`s`, `m`, `h`, `d`, `w`),
-`--replace`, and for bundles `--no-sandbox`.
-
-The published URL is the only thing written to stdout, so it pipes:
-`share ./report | pbcopy`. Errors go to stderr with a non-zero exit code.
-
-Things worth knowing:
-
-- A slug that exists is refused without `--replace`. A replace is a full
-  overwrite: title and expiry come from the new command, not the old item.
-- Bundles skip dotfiles and do not follow symlinks.
-- Bundles are served with `Content-Security-Policy: sandbox allow-scripts
-  allow-popups allow-forms allow-modals` unless published with `--no-sandbox`.
-  Sandboxed pages run scripts but get an opaque origin, so no `localStorage`,
-  cookies or same-origin `fetch`. Use `--no-sandbox` only for pages you wrote.
-
-Build the binary with `just build-cli` (output: `dist/share`), or run it
-directly with `bun cli/main.ts`.
-
-Credentials are an Access service token, from the environment or from
-`~/.config/share/config.toml`:
-
-```sh
-export SHARE_ACCESS_CLIENT_ID=xxxxxxxx.access
-export SHARE_ACCESS_CLIENT_SECRET=xxxxxxxx
-```
-
-```toml
-# ~/.config/share/config.toml -- every key is optional; the environment wins
-admin_url     = "https://go-admin.joshbowen.net"
-client_id     = "xxxxxxxx.access"
-client_secret = "xxxxxxxx"
-```
-
-`cli/client.ts` is the HTTP client on its own, with no dependency on the CLI,
-the filesystem or the environment, for use from other tools.
 
 ## API
 
@@ -261,6 +211,11 @@ never a mixture. The previous version's files are deleted after the switch, and
 drafts left uncommitted for a day are deleted by the next commit or the daily
 cron.
 
+Bundles are served with `Content-Security-Policy: sandbox allow-scripts
+allow-popups allow-forms allow-modals` unless published with `sandbox` false.
+Sandboxed pages run scripts but get an opaque origin, so no `localStorage`,
+cookies or same-origin `fetch`. Turn the sandbox off only for pages you wrote.
+
 ## How the admin host is protected
 
 Both hosts are under `joshbowen.net`, so to a browser they are the same site:
@@ -307,14 +262,10 @@ Cloudflare resources or deploys by itself except CI on `main`.
 
    Neither is a secret. While either is empty the admin host rejects everything.
    `TRACON_CLIENT_ID` is optional: see [MCP](#mcp).
-4. **Service token for the CLI.** Create one under Access > Service Auth, and
-   add a second policy to the application with the action **Service Auth**
-   that includes that token. Keep the client id and secret for the CLI
-   configuration above.
-5. **Repository secrets.** `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+4. **Repository secrets.** `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
    The token has to be able to deploy Workers with custom domains on the
    `joshbowen.net` zone and to edit D1 (migrations run in CI) and R2.
-6. **Deploy.** Merge to `main`. CI applies the D1 migrations and then runs
+5. **Deploy.** Merge to `main`. CI applies the D1 migrations and then runs
    `wrangler deploy`, which attaches both custom domains. Do the Access setup
    first: until `ACCESS_AUD` is set the API is closed, which is the safe way
    round.
@@ -329,9 +280,8 @@ just            # list recipes
 just dev        # build the page, then a local Worker on http://localhost:8787
 just dev-spa    # the page alone on Vite, rebuilt as you edit, using `just dev` for its API
 just build-spa  # spa/dist, which the Worker serves
-just test       # the Worker (vitest, in the Workers runtime), the CLI and the page
-just check      # typecheck the Worker, the CLI and the page
-just build-cli  # dist/share
+just test       # the Worker (vitest, in the Workers runtime) and the page
+just check      # typecheck the Worker and the page
 just migrate    # apply D1 migrations to production (--local for the dev database)
 just deploy     # break-glass: check, test, migrate, deploy
 ```
@@ -340,10 +290,9 @@ just deploy     # break-glass: check, test, migrate, deploy
 stands in for Cloudflare Access on one port: `/`, `/api/*`, `/mcp` and the page's files
 go to the admin host with a freshly signed token, every other path goes to the
 content host.
-The Worker's own token verification still runs. Point the CLI at it with
-`SHARE_ADMIN_URL=http://localhost:8787`. Printed URLs name the production
-host; open them on `localhost:8787` instead. The wrapper is not referenced by
-`wrangler.jsonc` and is never deployed.
+The Worker's own token verification still runs. The URLs it gives for published
+items name the production host; open them on `localhost:8787` instead. The
+wrapper is not referenced by `wrangler.jsonc` and is never deployed.
 
 Layout:
 
@@ -353,9 +302,8 @@ src/content.ts      the content host (imports nothing from src/admin)
 src/admin/          Access verification, request checks, API, MCP, serving the page
 spa/                the admin page (Svelte), with its own package.json
 src/shared/         slugs, paths, limits, storage and cleanup used by both;
-                    tools.ts is the agent tools
+                    client.ts is the API client, tools.ts the agent tools
 migrations/         D1 schema
-cli/                the share CLI; client.ts is the reusable HTTP client
 test/               vitest suite
 ```
 
@@ -374,9 +322,5 @@ whatever its commit type. Pull requests run `ci.yml` instead (`title`, `spa`,
 `worker`) and never deploy. Actions are pinned by commit SHA and Dependabot
 proposes updates monthly.
 
-The CLI is versioned separately by `release.yml`:
-[release-please](https://github.com/googleapis/release-please) keeps a release
-PR open from the conventional-commit history, and merging it tags the release.
-Nothing is attached to it: build the CLI with `just build-cli`. PRs are
-squash-merged with the PR title as the commit subject, so the title has to be
-a conventional-commit subject; the `title` job checks it.
+PRs are squash-merged with the PR title as the commit subject, so the title has
+to be a conventional-commit subject; the `title` job checks it.

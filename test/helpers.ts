@@ -62,7 +62,7 @@ export async function otherKey(): Promise<CryptoKey> {
 
 // ---- authenticated admin calls ---------------------------------------------
 
-/** An admin request the way the CLI sends it: valid token, custom header. */
+/** An admin request the way the admin page sends it: valid token, custom header. */
 export async function admin(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
   const raw = body instanceof ArrayBuffer || body instanceof Uint8Array || typeof body === "string";
   return send(ADMIN + path, {

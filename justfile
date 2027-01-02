@@ -14,21 +14,15 @@ dev-spa:
 build-spa:
     cd spa && bun install --frozen-lockfile && bun run build
 
-# Run the test suites: the Worker's, the CLI's and the page's
+# Run the test suites: the Worker's and the page's
 test *args: build-spa
     bunx vitest run {{args}}
-    bun test cli
     cd spa && bun test
 
-# Typecheck the Worker, the CLI and the page
+# Typecheck the Worker and the page
 check:
     bunx tsc --noEmit
-    bunx tsc --noEmit -p cli
     cd spa && bun install --frozen-lockfile && bun run check
-
-# Compile the CLI into a single binary at dist/share
-build-cli:
-    bun build --compile cli/main.ts --outfile dist/share
 
 # Apply D1 migrations: `just migrate` for production, `just migrate --local` for dev
 migrate target="--remote":

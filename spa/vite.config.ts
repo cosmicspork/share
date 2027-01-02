@@ -27,7 +27,7 @@ export default defineConfig({
   base: './',
   build: { outDir: 'dist', emptyOutDir: true },
   server: {
-    // The client and the validators are the Worker's and the CLI's own files.
+    // The client and the validators are the Worker's own files.
     fs: { allow: ['..'] },
     // `just dev` runs the Worker, with Access stood in for, on 8787.
     proxy: { '/api': 'http://127.0.0.1:8787' }

@@ -18,7 +18,7 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_TIME = /^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2}(?::\d{2})?)$/;
 
 /**
- * Read a custom expiry: a duration as the CLI takes it (`90s`, `30m`, `36h`,
+ * Read a custom expiry: a duration as the API takes it (`90s`, `30m`, `36h`,
  * `7d`, `2w`), a date (`2026-12-11`, the start of that day here) or a date
  * and time (`2026-12-11 09:00`, local). Anything else a Date can read, such
  * as a full ISO timestamp, is taken as it is.
