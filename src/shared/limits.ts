@@ -12,6 +12,9 @@ export const MAX_PATH_LENGTH = 512;
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_URL_LENGTH = 2048;
 
+/** The most changes one edit of a document or a bundle makes. */
+export const MAX_EDITS = 64;
+
 /** An uncommitted bundle draft older than this is garbage. */
 export const STALE_DRAFT_SECONDS = 24 * 60 * 60;
 

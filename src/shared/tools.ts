@@ -1,12 +1,14 @@
 // share's agent tools, as the Worker's /mcp offers them (src/admin/mcp.ts).
-// They speak to share through the admin API's client, but for `read`, which
-// reads the stored files themselves (src/admin/read.ts).
+// They speak to share through the admin API's client, but for `read` and
+// `bundle_edit`, which work on the stored files themselves (src/admin/read.ts
+// and edit.ts).
 //
 // `preview` says what a write would make public (or stop being), for the
 // operator to read before they allow it. The allowed call is applied against
 // that preview: if the item it showed has changed since, nothing is written
 // and the call is refused as stale.
-import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, MAX_FILE_BYTES, MAX_MCP_BYTES, MAX_PASTE_BYTES, MAX_READ_BYTES } from "./limits";
+import { bundleProblem } from "./bundle";
+import { MAX_BUNDLE_FILES, MAX_EDITS, MAX_MCP_BYTES, MAX_PASTE_BYTES, MAX_READ_BYTES } from "./limits";
 import { normalizePath } from "./paths";
 import { type BundleFile, type CommonOptions, type Item, ShareClient, ShareError } from "./client";
 
@@ -56,7 +58,7 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     name: "show",
-    description: "One published item by slug: its kind, public URL, title, size, file count, sandbox and expiry.",
+    description: "One published item by slug: its kind, public URL, title, size and expiry, and a bundle's version, file count and sandbox.",
     inputSchema: { type: "object", properties: { slug: SLUG }, required: ["slug"] },
     annotations: read,
   },
@@ -67,8 +69,8 @@ export const TOOLS: ToolDefinition[] = [
       "a paste gives its source, and a link its target. " +
       "content is as publish_bundle and publish_paste take it: text as utf8, anything else as base64. " +
       `At most ${MAX_READ_BYTES / 1024} KiB comes at once. While there is a next_offset, call again with it as offset and join the contents in order; ` +
-      "if revision changes on the way, the item was replaced: start again. " +
-      "To change a bundle, read every file and publish them all with replace, giving again the title, expiry and sandbox that show says it has.",
+      "if version changes on the way, the item was changed: start again. " +
+      "To change a bundle, pass its version to bundle_edit as if_version.",
     inputSchema: {
       type: "object",
       properties: {
@@ -115,6 +117,46 @@ export const TOOLS: ToolDefinition[] = [
         replace: REPLACE,
       },
       required: ["files"],
+    },
+    annotations: write,
+  },
+  {
+    name: "bundle_edit",
+    description:
+      "Change files of a published bundle, keeping its URL, title, expiry and sandbox. Each edit is one of: " +
+      "old_str, new_str and paths, to replace text that occurs exactly once in each of those files; " +
+      "path and content, to add a file or replace it whole; or path and delete true, to delete it. " +
+      "Edits apply in order, each to the files as the ones before left them, and all or none: a reader sees the old bundle or the new one. " +
+      "dry_run says what would change, and changes nothing. " +
+      SIGN_OFF,
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: SLUG,
+        if_version: string("The version that show or read gave: the call is refused if the bundle changed since."),
+        edits: {
+          type: "array",
+          minItems: 1,
+          maxItems: MAX_EDITS,
+          items: {
+            type: "object",
+            properties: {
+              old_str: source("The text to replace, exactly as it is in the file, with enough around it to occur once."),
+              new_str: source("What to put there."),
+              paths: {
+                anyOf: [{ type: "array", items: { type: "string" }, minItems: 1 }, { type: "string", enum: ["*"] }],
+                description: 'The files to replace old_str in, each of which must have it; or "*" for every text file that has it, at least one.',
+              },
+              path: string("For a whole file: its path inside the site, e.g. css/app.css."),
+              content: source("The whole file's new content: as written, or base64 with encoding base64."),
+              encoding: { type: "string", enum: ["utf8", "base64"], description: "How content is written; utf8 unless you say." },
+              delete: { type: "boolean", description: "true to delete the file at path." },
+            },
+          },
+        },
+        dry_run: { type: "boolean", description: "Change nothing: say how often each old_str occurs in each file, and which lines would change." },
+      },
+      required: ["slug", "if_version", "edits"],
     },
     annotations: write,
   },
@@ -207,7 +249,7 @@ export function optionalString(args: Args, key: string): string | undefined {
   return value;
 }
 
-function optionalBool(args: Args, key: string): boolean | undefined {
+export function optionalBool(args: Args, key: string): boolean | undefined {
   const value = args[key];
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "boolean") throw invalid(`${key} must be true or false`);
@@ -247,7 +289,7 @@ interface DecodedFile {
   bytes: Uint8Array;
 }
 
-function decodeInline(path: string, content: unknown, encoding: unknown): Uint8Array {
+export function decodeInline(path: string, content: unknown, encoding: unknown): Uint8Array {
   if (typeof content !== "string") throw invalid(`${path}: content must be a string`);
   if (encoding === "base64") {
     try {
@@ -268,7 +310,6 @@ function bundleFiles(args: Args): DecodedFile[] {
 
   const out: DecodedFile[] = [];
   const seen = new Set<string>();
-  let total = 0;
   for (const [i, file] of files.entries()) {
     if (typeof file !== "object" || file === null) throw invalid(`files[${i}] must be an object`);
     const { path, content, encoding } = file as Args;
@@ -276,12 +317,10 @@ function bundleFiles(args: Args): DecodedFile[] {
     const bytes = decodeInline(path, content, encoding ?? "utf8");
     if (seen.has(path)) throw invalid(`${path} is listed twice`);
     seen.add(path);
-    if (bytes.byteLength > MAX_FILE_BYTES) throw invalid(`${path} is larger than ${MAX_FILE_BYTES} bytes`);
-    total += bytes.byteLength;
     out.push({ path, bytes });
   }
-  if (!seen.has("index.html")) throw invalid("a bundle needs index.html at its root");
-  if (total > MAX_BUNDLE_BYTES) throw invalid(`${total} bytes; a bundle can be at most ${MAX_BUNDLE_BYTES}`);
+  const problem = bundleProblem(out.map((f) => ({ path: f.path, size: f.bytes.byteLength })));
+  if (problem) throw invalid(problem);
   return out;
 }
 
@@ -326,7 +365,7 @@ async function current(client: ShareClient, slug: string): Promise<Item | null> 
  * What an approved call is applied against: the item as the preview saw it.
  * null for a new item at a random slug.
  */
-function tokenOf(slug: string | undefined, item: Item | null): string | null {
+export function tokenOf(slug: string | undefined, item: Item | null): string | null {
   if (!slug) return null;
   if (!item) return JSON.stringify({ absent: true, slug });
   // Times are whole seconds, so what else a write changes is in it too.
@@ -340,7 +379,7 @@ async function stateToken(client: ShareClient, args: Args): Promise<string | nul
   return tokenOf(slug || undefined, slug ? await current(client, slug) : null);
 }
 
-const size = (bytes: number): string =>
+export const size = (bytes: number): string =>
   bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
 
 const when = (iso: string | null | undefined): string => (iso ? iso.replace("T", " ").replace(/\.\d+Z$|Z$/, " UTC") : "never");
@@ -395,7 +434,7 @@ async function target(
 }
 
 /** A table cell's code span: a pipe would end the cell, a backtick the span. */
-const cell = (text: string): string => {
+export const cell = (text: string): string => {
   const escaped = text.replace(/\|/g, "\\|");
   return escaped.includes("`") ? `\`\` ${escaped} \`\`` : `\`${escaped}\``;
 };
@@ -517,14 +556,14 @@ export async function preview(client: ShareClient, name: string, args: Args): Pr
 }
 
 /** Fields of an item worth telling an agent. */
-const shown = (item: Item) => ({
+export const shown = (item: Item) => ({
   slug: item.slug,
   kind: item.kind,
   url: item.url,
   title: item.title,
   ...(item.kind === "link" ? { target: item.target } : {}),
   ...(item.kind === "paste" ? { content_type: item.content_type } : {}),
-  ...(item.kind === "bundle" ? { file_count: item.file_count, sandbox: item.sandbox } : {}),
+  ...(item.kind === "bundle" ? { version: item.version, file_count: item.file_count, sandbox: item.sandbox } : {}),
   size: item.size,
   created_at: item.created_at,
   updated_at: item.updated_at,

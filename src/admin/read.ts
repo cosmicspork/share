@@ -5,6 +5,7 @@ import { MAX_READ_BYTES } from "../shared/limits";
 import { contentTypeFor } from "../shared/mime";
 import { normalizePath } from "../shared/paths";
 import { bundleKey, listBundle, pasteKey } from "../shared/storage";
+import { textOf } from "../shared/text";
 import { invalid, optionalString, requiredString } from "../shared/tools";
 import { requireItem } from "./api";
 import { ApiError } from "./http";
@@ -25,21 +26,21 @@ export async function readItem(env: Env, args: Args) {
     const object = await env.BUCKET.get(pasteKey(slug));
     if (!object) throw new ApiError(404, "not_found", `${slug} has no content`);
     const bytes = new Uint8Array(await object.arrayBuffer());
-    return { slug, kind, content_type: item.content_type, revision: object.etag, ...part(bytes, "utf8", offset) };
+    return { slug, kind, content_type: item.content_type, version: object.etag, ...part(bytes, "utf8", offset) };
   }
 
   const version = item.version!;
   if (path === undefined) {
     if (offset !== undefined) throw invalid("offset is a place in a file; give path too");
     const files = await listBundle(env.BUCKET, slug, version);
-    return { slug, kind, revision: version, files: files.map((f) => ({ ...f, content_type: contentTypeFor(f.path) })) };
+    return { slug, kind, version, files: files.map((f) => ({ ...f, content_type: contentTypeFor(f.path) })) };
   }
   // Checked as an upload's path is, so the key stays under this version's prefix.
   if (normalizePath(path) === null) throw invalid(`${path} cannot be a file's path; read ${slug} without path to list its files`);
   const object = await env.BUCKET.get(bundleKey(slug, version, path));
   if (!object) throw new ApiError(404, "not_found", `${slug} has no file ${path}; read it without path to list its files`);
   const bytes = new Uint8Array(await object.arrayBuffer());
-  return { slug, kind, path, content_type: contentTypeFor(path), revision: version, ...part(bytes, isText(bytes) ? "utf8" : "base64", offset) };
+  return { slug, kind, path, content_type: contentTypeFor(path), version, ...part(bytes, textOf(bytes) !== null ? "utf8" : "base64", offset) };
 }
 
 function offsetOf(args: Args): number | undefined {
@@ -47,17 +48,6 @@ function offsetOf(args: Args): number | undefined {
   if (offset === undefined || offset === null) return undefined;
   if (!Number.isSafeInteger(offset) || (offset as number) < 0) throw invalid("offset must be a whole number: the next_offset of the part before");
   return offset as number;
-}
-
-/** Whether publishing the text gives the same bytes. Judged over the whole file, so that its parts share one encoding. */
-function isText(bytes: Uint8Array): boolean {
-  if (bytes.includes(0)) return false;
-  try {
-    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** The second and later bytes of a UTF-8 character. */

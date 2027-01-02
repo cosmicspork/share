@@ -7,7 +7,8 @@
 import type { Env } from "../env";
 import { DOC_KINDS, type DocFormat, htmlText, isDocSlug, kindOf, OTHER, sections, titleOf } from "../shared/doc-kinds";
 import { type ItemRow, isExpired, nowSeconds } from "../shared/items";
-import { DELETED_DOC_SECONDS, MAX_DOC_BYTES } from "../shared/limits";
+import { DELETED_DOC_SECONDS, MAX_DOC_BYTES, MAX_EDITS } from "../shared/limits";
+import { countMatches } from "../shared/text";
 import { excerpt, expiresLine, expiry, fenced, type Preview, PUBLIC, SIGN_OFF, STALE, ToolError, type ToolDefinition } from "../shared/tools";
 import { renderMarkdown } from "../markdown";
 import { localClient } from "./client";
@@ -301,8 +302,6 @@ async function save(env: Env, who: Caller, slug: string, body: string, format: D
   return { slug, hash: now.hash, version: now.version, format: now.format, title: now.title, created: !there };
 }
 
-const MAX_EDITS = 64;
-
 function applyEdits(body: string, edits: unknown): string {
   if (!Array.isArray(edits) || edits.length < 1 || edits.length > MAX_EDITS) throw bad(`edits must be 1 to ${MAX_EDITS} items of {old_str, new_str}`);
   let out = body;
@@ -310,9 +309,7 @@ function applyEdits(body: string, edits: unknown): string {
     const { old_str: old, new_str: next } = (edit ?? {}) as Args;
     if (typeof old !== "string" || old === "" || typeof next !== "string") throw bad(`edits[${i}] needs a non-empty old_str and a new_str, both strings`);
     const at = out.indexOf(old);
-    // Counted overlapping, so `aa` in `aaa` is two.
-    let matches = 0;
-    for (let j = at; j !== -1; j = out.indexOf(old, j + 1)) matches++;
+    const matches = countMatches(out, old);
     if (matches !== 1) {
       throw new ApiError(409, "no_single_match", `edits[${i}].old_str matches ${matches} times in the document as edited so far; it must match exactly once, so nothing was written`);
     }

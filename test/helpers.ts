@@ -116,3 +116,55 @@ export async function publish(files: Record<string, string>, body: Record<string
 export async function r2Keys(prefix = ""): Promise<string[]> {
   return (await env.BUCKET.list({ prefix })).objects.map((o) => o.key).sort();
 }
+
+// ---- the MCP endpoint --------------------------------------------------------
+
+export const TRACON = { common_name: env.TRACON_CLIENT_ID };
+/** A person signed in with an MCP client of their own. */
+export const PERSON = { email: "me@example.com" };
+
+export interface Rpc {
+  result?: any;
+  error?: { code: number; message: string; data?: unknown };
+}
+
+/** A message to /mcp, from the Tracon node unless `claims` say otherwise. */
+export async function mcp(body: unknown, claims: Record<string, unknown> = TRACON, headers: Record<string, string> = {}): Promise<Response> {
+  return send(`${ADMIN}/mcp`, {
+    method: "POST",
+    headers: {
+      "Cf-Access-Jwt-Assertion": await accessToken({ claims }),
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      ...headers,
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+export const rpc = async (method: string, params?: unknown, claims?: Record<string, unknown>): Promise<Rpc> =>
+  (await mcp({ jsonrpc: "2.0", id: 1, method, params }, claims)).json();
+
+/** A tool call's answer: what the text parses to, or the text of an error. */
+export async function tool(name: string, args: Record<string, unknown>, claims?: Record<string, unknown>): Promise<any> {
+  const { result, error } = await rpc("tools/call", { name, arguments: args }, claims);
+  if (error) throw new Error(error.message);
+  const text = result.content[0].text as string;
+  return result.isError ? { refused: text } : JSON.parse(text);
+}
+
+/** What a write would do, as the node asks for its card. */
+export const preview = (name: string, args: Record<string, unknown>, claims?: Record<string, unknown>) => rpc("tracon/preview", { name, arguments: args }, claims);
+
+/** The call the node makes once the operator has allowed that card. */
+export const approved = (name: string, args: Record<string, unknown>, token: string) =>
+  rpc("tools/call", { name, arguments: args, _meta: { tracon: { preview_token: token } } });
+
+/** Every stored file of a bundle, whichever version it is under, by its path. */
+export async function stored(slug: string): Promise<Map<string, Uint8Array>> {
+  const files = new Map<string, Uint8Array>();
+  for (const key of await r2Keys(`b/${slug}/`)) {
+    files.set(key.split("/").slice(3).join("/"), new Uint8Array(await (await env.BUCKET.get(key))!.arrayBuffer()));
+  }
+  return files;
+}

@@ -5,6 +5,15 @@ export const bundleKey = (slug: string, version: string, path: string): string =
   bundlePrefix(slug, version) + path;
 export const pasteKey = (slug: string): string => `p/${slug}`;
 
+/** Run `each` over the items, a few at a time: a Worker holds six connections at once. */
+export async function inTurn<T>(items: Iterable<T>, each: (item: T) => Promise<void>): Promise<void> {
+  const queue = [...items];
+  const worker = async () => {
+    for (let item = queue.shift(); item !== undefined; item = queue.shift()) await each(item);
+  };
+  await Promise.all(Array.from({ length: Math.min(6, queue.length) }, worker));
+}
+
 export interface StoredFile {
   path: string;
   size: number;
