@@ -397,6 +397,23 @@ describe("a zip that is refused", () => {
     }
   });
 
+  it("unpacks files of every size about the runtime's buffers", async () => {
+    const noise = crypto.getRandomValues(new Uint8Array(65536));
+    const entries: ZipEntry[] = [];
+    for (let size = 1; size <= 1 << 18; size *= 2) {
+      for (const n of [size - 1, size, size + 1]) {
+        entries.push({ name: `noise/${size}/${n}`, content: new Uint8Array(n).map((_, i) => noise[(i * 31 + (i >> 16)) & 0xffff]!) });
+        entries.push({ name: `text/${size}/${n}`, content: "abc é\n".repeat(n).slice(0, n) });
+      }
+    }
+    const files = unzip(await zip(entries));
+    expect(files).toHaveLength(entries.length);
+    for (const [i, { path, bytes }] of files.entries()) {
+      const { content } = entries[i]!;
+      expect(await sha256(bytes), path).toBe(await sha256(content!));
+    }
+  });
+
   it("unpacks what every level of deflate writes", async () => {
     const text = new TextEncoder().encode(Array.from({ length: 20_000 }, (_, i) => `${i * 7919} é`).join(" "));
     for (const level of [0, 1, 6, 9]) {

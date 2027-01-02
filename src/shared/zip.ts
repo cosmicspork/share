@@ -25,6 +25,13 @@ const ENCRYPTED = 1;
 const STORED = 0;
 const DEFLATED = 8;
 
+/**
+ * Room past a file's size for inflating it. The Workers runtime grows its output
+ * 40 KiB or more at a time, and fails if a step would pass the limit, though the
+ * output itself would not.
+ */
+const SPARE = 1024 * 1024;
+
 // Unix file types, from the top half of an entry's external attributes.
 const TYPE = 0o170000;
 const REGULAR = 0o100000;
@@ -113,7 +120,7 @@ function nameOf(bytes: Uint8Array): string {
   }
 }
 
-/** One file's content, which has to be exactly as long as the zip says. Inflating stops there, whatever is left. */
+/** One file's content, which has to be exactly as long as the zip says. Inflating stops soon after that, whatever is left. */
 function unpack(path: string, packed: Uint8Array, method: number, fileSize: number): Uint8Array {
   const wrong = () => new ZipError(`${path} is damaged, or not the ${fileSize} bytes that the zip says it is`);
   let bytes: Uint8Array;
@@ -121,8 +128,7 @@ function unpack(path: string, packed: Uint8Array, method: number, fileSize: numb
     bytes = packed;
   } else if (method === DEFLATED) {
     try {
-      // The limit cannot be 0, which an empty file's size is.
-      bytes = inflateRawSync(packed, { maxOutputLength: Math.max(fileSize, 1) });
+      bytes = inflateRawSync(packed, { maxOutputLength: fileSize + SPARE });
     } catch {
       throw wrong();
     }
