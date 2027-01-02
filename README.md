@@ -87,11 +87,18 @@ deleted in share since unless you tell it to overwrite.
 
 `https://go-admin.joshbowen.net/mcp` serves MCP over streamable HTTP, behind
 the same Access check as the API, and not on the public host. Its tools are
-`list`, `show`, `publish_bundle`, `publish_paste`, `publish_link`, `update` and
-`delete`, and for documents `doc_list`, `doc_search`, `doc_read`, `doc_write`,
+`list`, `show`, `read`, `publish_bundle`, `publish_paste`, `publish_link`, `update`
+and `delete`, and for documents `doc_list`, `doc_search`, `doc_read`, `doc_write`,
 `doc_edit`, `doc_archive`, `doc_delete` and `doc_publish`. Content is always sent in the call: nothing is read from a machine's
 disk. A request is at most 16 MiB, so publish a larger bundle with the CLI.
 There are no sessions and no event stream.
+
+`read` gives an item's content back as it is stored, so an agent can change a
+bundle without the folder it came from. With a `slug` alone it lists a bundle's
+files, or gives a paste's source or a link's target; with a `path` it gives that
+file, in the encoding `publish_bundle` takes. A file over 48 KiB comes in parts:
+each has a `next_offset` to pass back as `offset`, until the last. It is at `/mcp`
+only, and not in the API.
 
 The document tools work in one space. A service token with one space gets them at
 `/mcp`. Anyone else, you included, names the space in the URL: `/mcp/personal`.
@@ -147,7 +154,7 @@ For what is published, this guards `/mcp` only. A service token that can reach
    url = "https://go-admin.joshbowen.net/mcp"
    channels = ["personal"]
    headers = { "CF-Access-Client-Id" = "share-mcp-id", "CF-Access-Client-Secret" = "share-mcp-secret" }
-   allow = ["list", "show", "doc_list", "doc_search", "doc_read"]
+   allow = ["list", "show", "read", "doc_list", "doc_search", "doc_read"]
    ask = ["publish_*", "update", "delete", "doc_write", "doc_edit", "doc_archive", "doc_delete", "doc_publish"]
    ```
 

@@ -248,7 +248,7 @@ const slugExists = (slug: string) =>
 
 // ---- items -----------------------------------------------------------------
 
-async function requireItem(env: Env, slug: string): Promise<ItemRow> {
+export async function requireItem(env: Env, slug: string): Promise<ItemRow> {
   const item = SLUG_RE.test(slug) ? await getItem(env.DB, slug) : null;
   if (!item) throw new ApiError(404, "not_found", `no item "${slug}"`);
   return item;
