@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.0](https://github.com/cosmicspork/share/compare/v2.1.0...v2.2.0) (2027-01-02)
+
+
+### Features
+
+* an MCP tool that reads a published item's files back ([#55](https://github.com/cosmicspork/share/issues/55)) ([cef0182](https://github.com/cosmicspork/share/commit/cef01825221817223e12cc7a59450e843d897584)), refs [#54](https://github.com/cosmicspork/share/issues/54)
+
 ## [2.1.0](https://github.com/cosmicspork/share/compare/v2.0.0...v2.1.0) (2026-12-30)
 
 
